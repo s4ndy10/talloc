@@ -8,7 +8,15 @@ talloc is an open-source, local-first token optimization companion for AI-assist
 
 ### Objective
 
-Minimize total measured development tokens plus talloc's own model and embedding token overhead, subject to satisfying the same functional requirements, regression tests and security constraints. Track cost, latency and user friction separately. Do not claim a global optimum or counterfactual savings from observation alone.
+Help developers finish the same project with less of their plan allowance, lower out-of-pocket cost and fewer tokens. Preserve the requested behavior, quality, regression tests and security constraints. Count retries, rework and talloc's own overhead. Analytics support decisions and verification; the primary product is timely assistance that reduces future consumption.
+
+### How to prioritize interventions
+
+1. Identify the developer's limiting resource. For a capped subscription, use the provider's documented allowance units and reset window. For metered use, use actual charges or a labeled pricing estimate. For a token budget, use the specified token counters. If multiple limits apply, respect each and prioritize the one most likely to constrain completion.
+2. Rank actions by expected net reduction in that resource over the remaining task, including downstream retries and intervention overhead. Context, token and cost optimizations can each come first. If benefits are comparable, prefer fewer cumulative project tokens, then less unnecessary context and user friction.
+3. When plan accounting is unavailable, use measured project tokens as a proxy. Keep cache, reasoning and auxiliary counters distinct according to provider semantics. Never infer subscription balance from API prices, a zero cost field or context utilization. A shared account balance is not a project-specific charge.
+
+For example, shortening a stable cached prefix may increase uncached input. Preserve it if rebuilding the cache would cost more than the expected savings. Conversely, retrieve a small verified constraint before editing if it is likely to prevent a costly failed attempt. A smaller context window reading alone is not evidence of savings.
 
 ### Non-goals
 
@@ -174,7 +182,7 @@ Create a small reproducible suite of representative tasks: bug fix, feature impl
 
 Compare A: coding agent alone; B: agent + RTK; C: agent + talloc; D: agent + RTK + talloc. Primary comparison B vs D where RTK is supported. Also ablate prompt coaching, retrieval and diagnostics individually. Count failed attempts and retries, report completion rate and tokens per successful task. Do not exclude unsuccessful runs to inflate savings. Use hidden or independent acceptance tests where possible.
 
-Net reduction = (baseline total - optimized development tokens - talloc overhead) / baseline total. Use consistent provider accounting; report cross-model tokenizer limitations. Observed production savings are estimates unless a comparable counterfactual was tested.
+For each comparable metric, net reduction = (baseline consumption - optimized consumption including talloc overhead) / baseline consumption. Include overhead exactly once and only in matching units. Report absolute differences for zero baselines. Compare the selected limiting resource per successful task first, alongside cumulative project tokens, charges and peak context utilization. Record external overhead separately when it uses a different budget. Report cross-model tokenizer limitations. Do not claim plan savings from a token proxy or causal savings without a comparable counterfactual.
 
 Release gates: reliable fixture-based accounting and reconciliation; no duplicate ingestion; no cross-project leakage; working proactive integration; graceful offline/provider failure; reproducible benchmark report. Optimization success requires positive net savings on the evaluated workload without a material decline in correctness. A 10% net reduction is an initial aspirational target, not a claim or guarantee. Report negative results too.
 
@@ -242,4 +250,4 @@ Implement one milestone at a time. Start with M0 only: inspect official integrat
 - Calibrate stage labels, loop thresholds and analysis budgets on real sessions.
 - Choose license and supported operating systems before publication.
 
-**North star:** Every feature must help measure or reduce project token consumption, while preserving the user's intended software outcome.
+**North star:** Deliver the developer's intended software outcome with less plan usage, money and tokens. Measure what helps the developer decide what to do next.

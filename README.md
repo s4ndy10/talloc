@@ -2,7 +2,9 @@
 
 Build more. Consume less.
 
-A local-first companion for measuring and reducing coding-agent token usage.
+A local-first companion for getting more development work out of a coding plan.
+The goal is to reduce project cost and token use while preserving the requested
+result. The current CLI measures usage; proactive optimization is planned.
 See the [technical design](DESIGN.md) for the proposed workflow and milestones.
 
 **M1 — local CLI alpha.** Requires Python 3.11+. Tested with OpenCode v2.4.4
