@@ -42,3 +42,29 @@ rebuild message envelopes from the numeric rows; no original text or IDs
 are retained. **M0 remains open:** verify the difference against independent
 usage evidence. The schema lists auxiliary usage events, but the snapshot
 does not establish their contribution.
+
+## Why a session can have totals but no event history
+
+Source trace for [OpenCode v2.4.4](https://github.com/anomalyco/opencode/tree/v2.4.4/packages):
+
+- `server/src/routes.ts:187` passes `options.events?.persist` to the bus.
+  `core/src/bus.ts:228,413–441` defaults it to false. Projectors run and
+  the sequence advances regardless; inserting an event row is conditional.
+  The durable designation alone does not guarantee retained history.
+- `core/src/bus.ts:783–815,854–882` reads stored rows and then emits
+  `log.synced` using the sequence high-water mark. A marker alone is
+  consistent with disabled persistence, not proof of zero auxiliary usage.
+- `core/src/session/transfer.ts:61–66` reads session info and settled messages
+  separately. `message-updater.ts:95,274–299` ignores auxiliary records but
+  copies usage onto completed and metered failed assistant messages. Do not
+  add failed-step counters again. Recheck active snapshots after settling.
+- `core/src/session/runner/llm.ts:205–206` can start background naming for
+  untitled root sessions. A title charge is plausible, not established.
+  `schema/src/session-event.ts:628–631` also warns that compaction repeats
+  accounting figures. Count either the compaction message or its usage
+  event, never both.
+
+Next experiment: use an isolated OpenCode SDK session with `events.persist`
+enabled and controlled model responses. Compare the exported counters with
+the replayed `session.usage.recorded` rows by source. This can validate the
+mechanism but cannot retroactively identify missing historical events.
