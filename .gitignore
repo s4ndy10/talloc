@@ -10,3 +10,4 @@ build/
 *.jsonl
 .claude/
 .talloc/
+node_modules/

@@ -39,9 +39,8 @@ assistant rows contain only integers in this order:
 
 `python3 -m unittest discover -s tests -v`: 4 passed on Linux. Replay tests
 rebuild message envelopes from the numeric rows; no original text or IDs
-are retained. **M0 remains open:** verify the difference against independent
-usage evidence. The schema lists auxiliary usage events, but the snapshot
-does not establish their contribution.
+are retained. The historical difference remains unattributed. The controlled
+test below verifies a mechanism, not the source of that particular difference.
 
 ## Why a session can have totals but no event history
 
@@ -64,7 +63,35 @@ Source trace for [OpenCode v2.4.4](https://github.com/anomalyco/opencode/tree/v2
   accounting figures. Count either the compaction message or its usage
   event, never both.
 
-Next experiment: use an isolated OpenCode SDK session with `events.persist`
-enabled and controlled model responses. Compare the exported counters with
-the replayed `session.usage.recorded` rows by source. This can validate the
-mechanism but cannot retroactively identify missing historical events.
+## Controlled accounting experiment — passed
+
+Run from the repository root (Linux, Bun 1.5.0, npm and Python 3.11+):
+
+```sh
+npm ci --prefix experiments --ignore-scripts --no-audit --no-fund
+env -i PATH="$PATH" HOME="$(mktemp -d)" timeout 30 bun --no-install experiments/accounting.mjs
+```
+
+The experiment embeds OpenCode SDK 2.4.4 with an in-memory database and
+intercepts model requests. The mock supplies **synthetic** input/output
+counters: 101/7 per assistant turn and 17/3 for naming. These are test
+inputs, not real token measurements. Each session receives the same prompt
+twice. The test waits for background naming, then passes each real SDK
+export through the Python probe and checks the replayed event sources.
+
+| Event persistence | Title | Session after turn 1 | Session after turn 2 | Gap on both turns | Replayed auxiliary source |
+| --- | --- | ---: | ---: | ---: | --- |
+| On | Preset | 101/7 | 202/14 | 0/0 | None |
+| On | Automatic | 118/10 | 219/17 | 17/3 | `title` once |
+| Off | Preset | 101/7 | 202/14 | 0/0 | Marker only |
+| Off | Automatic | 118/10 | 219/17 | 17/3 | Marker only |
+
+All eight snapshots matched the mock provider's cumulative counters.
+Persistence changed replay availability, not session accounting. The other
+three counters were zero throughout; cache and reasoning semantics were
+not exercised. All four Python tests also passed.
+
+**CLI rule:** show the session counters once. Break them down by assistant
+messages and verified auxiliary records. Preserve any unexplained positive
+difference as unattributed; flag negative differences as mismatches. Never
+infer a title charge from a constant gap alone.

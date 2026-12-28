@@ -1,0 +1,102 @@
+// Integration test: OpenCode owns the session, only the model transport is fake.
+import assert from "node:assert/strict"
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { execFileSync } from "node:child_process"
+import { fileURLToPath } from "node:url"
+import { OpenCode } from "@opencode/sdk"
+
+const directory = mkdtempSync(join(tmpdir(), "talloc-m0-"))
+const calls = []
+const model = { providerID: "mock", id: "fixture" }
+const config = {
+  model: "mock/fixture",
+  providers: {
+    mock: {
+      package: "@opencode/ai/providers/openai-compatible",
+      settings: { baseURL: "https://fixture.invalid/v1", apiKey: "mock" },
+      models: { fixture: {} },
+    },
+  },
+}
+
+async function transport(input, init) {
+  const request = new Request(input, init)
+  assert.equal(request.url, "https://fixture.invalid/v1/chat/completions")
+  const body = await request.json()
+  const title = JSON.stringify(body.messages).includes("Reply with only the title.")
+  calls.push(title ? "title" : "assistant")
+  // Distinct synthetic counters, deliberately unrelated to the historical gap.
+  const [prompt_tokens, completion_tokens] = title ? [17, 3] : [101, 7]
+  const usage = { prompt_tokens, completion_tokens, total_tokens: prompt_tokens + completion_tokens }
+  const content = title ? "Local accounting check" : "Hello"
+  const base = { id: `mock-${calls.length}`, model: model.id, created: 1 }
+  const message = { role: "assistant", content }
+  if (!body.stream) return Response.json({ ...base, object: "chat.completion", usage,
+    choices: [{ index: 0, message, finish_reason: "stop" }] })
+  const chunk = (delta, finish_reason, usage) => `data: ${JSON.stringify({
+    ...base, object: "chat.completion.chunk", choices: [{ index: 0, delta, finish_reason }], usage,
+  })}\n\n`
+  return new Response(chunk(message, null) + chunk({}, "stop", usage) + "data: [DONE]\n\n",
+    { headers: { "Content-Type": "text/event-stream" } })
+}
+
+async function trial(client, automatic, persist) {
+  calls.length = 0
+  const { id: sessionID } = await client.sessions.create({
+    location: { directory }, model, title: automatic ? undefined : "Preset",
+  })
+  const api = client.experimental.session
+  for (let turn = 1; turn <= 2; turn++) {
+    await client.sessions.prompt({ sessionID, text: "Say hello." })
+    await api.wait({ sessionID })
+    if (automatic && turn === 1) {
+      // Naming is a background task. Session idle alone isn't a barrier.
+      const deadline = Date.now() + 5000
+      while ((await client.sessions.get({ sessionID })).title !== "Local accounting check") {
+        assert(Date.now() < deadline, "Timed out waiting for the generated title")
+        await Bun.sleep(25)
+      }
+    }
+    const events = await Array.fromAsync(api.log({ sessionID }))
+    const aux = events.filter(e => e.type === "session.usage.recorded")
+    assert.equal(events.at(-1)?.type, "log.synced")
+    if (!persist) assert.equal(events.length, 1)
+    assert.deepEqual(aux.map(e => e.data.source), automatic && persist ? ["title"] : [])
+    assert.equal(calls.filter(c => c === "title").length, Number(automatic))
+    assert.equal(calls.filter(c => c === "assistant").length, turn)
+    const data = await api.export({ sessionID })
+    const probe = fileURLToPath(new URL("../examples/opencode_probe.py", import.meta.url))
+    const result = JSON.parse(execFileSync("python3", [probe], {
+      cwd: directory, input: JSON.stringify({ data }), env: { PATH: process.env.PATH, OPENCODE_SESSION_ID: sessionID },
+    }))
+    const extra = automatic ? [17, 3, 0, 0, 0] : [0, 0, 0, 0, 0]
+    if (automatic && persist) assert.deepEqual(aux[0].data.tokens,
+      { input: 17, output: 3, reasoning: 0, cache: { read: 0, write: 0 } })
+    assert.deepEqual(result.messages, Array(turn).fill([101, 7, 0, 0, 0]))
+    const residual = result.session.map((total, i) =>
+      total - result.messages.reduce((sum, row) => sum + row[i], 0))
+    assert.deepEqual(residual, extra)
+    console.log({ persist, automatic, turn, session: result.session, residual, sources: aux.map(e => e.data.source) })
+  }
+}
+
+try {
+  for (const persist of [true, false]) {
+    const client = await OpenCode.create({
+      database: { path: ":memory:" }, events: { persist }, fetch: transport,
+      models: { fetch: false }, fs: { filewatcher: false, fff: false },
+      config: { directory, project: false, claude: false, content: JSON.stringify(config) },
+      instructions: { claude: false },
+    })
+    try {
+      await trial(client, false, persist)
+      await trial(client, true, persist)
+    } finally {
+      await client.close()
+    }
+  }
+} finally {
+  rmSync(directory, { recursive: true, force: true })
+}

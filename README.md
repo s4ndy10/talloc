@@ -9,6 +9,8 @@ See the [technical design](DESIGN.md) for the proposed workflow and milestones.
 in the design are proposals, not an installable product yet.
 
 See [M0 evidence and acceptance checks](docs/opencode.md).
+The [controlled accounting experiment](docs/opencode.md#controlled-accounting-experiment--passed)
+tests automatic titles with event persistence on and off.
 
 Try the offline usage report and preflight with Python 3.11+ (no agent or API key needed):
 
