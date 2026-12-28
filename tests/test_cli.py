@@ -12,6 +12,40 @@ from talloc.usage import Counters, Snapshot
 runner = CliRunner()
 
 
+def test_observer_install_and_disable(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    monkeypatch.chdir(tmp_path)
+    plugin = tmp_path / ".opencode/plugins/talloc.js"
+    plugin.parent.mkdir(parents=True)
+    sibling = plugin.with_name("other.js")
+    sibling.write_text("untouched")
+    assert runner.invoke(app, ["init", "-y"]).exit_code == 0
+    assert not plugin.exists()
+    install = ["init", "-y", "--auto-sync"]
+    assert runner.invoke(app, install).exit_code == 0
+    original = plugin.read_bytes()
+    assert "already installed" in runner.invoke(app, install).output
+    plugin.write_text("user changes")
+    for args in (install, ["disable"]):
+        assert runner.invoke(app, args).exit_code == 1
+        assert plugin.read_text() == "user changes"
+    plugin.write_bytes(original)
+    assert runner.invoke(app, ["disable"]).exit_code == 0
+    assert not plugin.exists()
+    assert sibling.read_text() == "untouched"
+    assert runner.invoke(app, ["status"]).exit_code == 0
+
+
+def test_observer_rejects_linked_directory(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    monkeypatch.chdir(tmp_path)
+    other = tmp_path / "other"
+    other.mkdir()
+    (tmp_path / ".opencode").symlink_to(other)
+    assert runner.invoke(app, ["init", "--auto-sync", "-y"]).exit_code == 1
+    assert not list(other.iterdir())
+
+
 def test_ambiguous_harness_requires_selection(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
     monkeypatch.setenv("OPENCODE_SESSION_ID", "ses_active")

@@ -11,3 +11,4 @@ build/
 .claude/
 .talloc/
 node_modules/
+.opencode/plugins/talloc.js

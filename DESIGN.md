@@ -35,7 +35,7 @@ talloc status
 talloc dashboard
 ```
 
-Initialization is the only required interaction per project. Status and dashboard are optional analytics. No prompt submission through talloc, per-task approval, manual sync, session ID or separate agent launcher is required in the target workflow. Keep `doctor`, `sync`, `disable` and purge available for diagnostics, recovery and control. The current CLI alpha still requires manual sync.
+Initialization is the only required interaction per project. Status and dashboard are optional analytics. No prompt submission through talloc, per-task approval, manual sync, session ID or separate agent launcher is required in the target workflow. Keep `doctor`, `sync`, `disable` and purge available for diagnostics, recovery and control. The CLI alpha offers automatic usage tracking for active OpenCode sessions.
 
 `init` discovers supported agents, previews configuration changes, obtains consent, registers the project, and imports available historical sessions. It can accept a README/design document for initial memory. A fresh project must work without history. Users continue launching their normal coding agent. Hooks trigger lightweight assistance; the dashboard is optional. `disable` removes only integrations installed by talloc and preserves unrelated settings. Provide a separate explicit purge command for stored data.
 

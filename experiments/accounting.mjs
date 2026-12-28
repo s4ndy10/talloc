@@ -8,6 +8,10 @@ import { fileURLToPath } from "node:url"
 import { OpenCode } from "@opencode/sdk"
 
 const directory = mkdtempSync(join(tmpdir(), "talloc-m0-"))
+const observe = process.argv.includes("--observer")
+const cli = (...args) => execFileSync("talloc", args, {
+  cwd: directory, encoding: "utf8", env: { PATH: process.env.PATH, XDG_DATA_HOME: directory },
+})
 const calls = []
 const model = { providerID: "mock", id: "fixture" }
 const config = {
@@ -78,16 +82,25 @@ async function trial(client, automatic, persist) {
     const residual = result.session.map((total, i) =>
       total - result.messages.reduce((sum, row) => sum + row[i], 0))
     assert.deepEqual(residual, extra)
+    if (observe) {
+      const expected = (persist ? 0 : 4) + (automatic ? 2 : 0) + turn
+      const deadline = Date.now() + 6000
+      while (!cli("status").includes(`Assistant messages: ${expected}`)) {
+        assert(Date.now() < deadline, `Observer failed: ${cli("status")}`)
+        await Bun.sleep(100)
+      }
+    }
     console.log({ persist, automatic, turn, session: result.session, residual, sources: aux.map(e => e.data.source) })
   }
 }
 
 try {
+  if (observe) cli("init", "--auto-sync", "-y")
   for (const persist of [true, false]) {
     const client = await OpenCode.create({
       database: { path: ":memory:" }, events: { persist }, fetch: transport,
       models: { fetch: false }, fs: { filewatcher: false, fff: false },
-      config: { directory, project: false, claude: false, content: JSON.stringify(config) },
+      config: { directory: join(directory, "config"), project: observe, claude: false, content: JSON.stringify(config) },
       instructions: { claude: false },
     })
     try {
@@ -97,6 +110,7 @@ try {
       await client.close()
     }
   }
+  if (observe) console.log(cli("disable"))
 } finally {
   rmSync(directory, { recursive: true, force: true })
 }

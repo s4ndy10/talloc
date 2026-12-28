@@ -25,6 +25,23 @@ session routes. Recheck them on upgrades.
 The [Claude Code notes](claude-code.md) and `m0_probe.py hook` describe a
 deferred integration. Only `m0_probe.py preflight` is agent-independent.
 
+## Automatic sync integration check
+
+After installing the experiment dependencies below and running `uv sync`,
+run from the checkout:
+
+```sh
+env -i PATH="$PWD/.venv/bin:$PATH" HOME="$(mktemp -d)" timeout 45 bun --no-install experiments/accounting.mjs --observer
+```
+
+The SDK loads the project-local observer installed by `talloc init` in a
+temporary project. All eight turns across four sessions reached `status`
+without manual sync on v2.4.4. The observer checks the session directory
+before reading context, then forwards only identifiers, the project path,
+completion markers and counters to the local collector. A failed import
+does not block the agent. A missed notification can leave stale totals;
+use manual sync to recover a supported history.
+
 ## Snapshot result
 
 With permission, `examples/opencode_probe.py` reduced the current session

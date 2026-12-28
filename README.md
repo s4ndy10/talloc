@@ -22,20 +22,28 @@ From this checkout with [uv](https://docs.astral.sh/uv/):
 uv sync --locked
 uv run talloc doctor
 uv run talloc init
-uv run talloc sync --session <session-id>
+# Work in OpenCode as usual, then:
 uv run talloc status
 ```
 
-Replace `<session-id>` with the OpenCode session ID for this worktree.
-Inside an OpenCode shell, `uv run talloc sync` uses `OPENCODE_SESSION_ID`.
+Accept the OpenCode observer during `init` for automatic usage tracking.
+Already registered? Run `uv run talloc init --auto-sync`. The generated
+`.opencode/plugins/talloc.js` contains machine-specific paths; keep it local.
+OpenCode loads project plugins automatically; use `/reload` if needed.
+`uv run talloc disable` removes the unmodified observer and keeps your data.
+
+For manual imports, run `uv run talloc sync --session <session-id>` or
+`uv run talloc sync` inside a shell with `OPENCODE_SESSION_ID`.
 For other projects, install from this checkout with `uv tool install .`,
 then run `talloc` in the target repository.
 
 `init` asks before registering the Git worktree root (current directory outside
 Git). `sync` reads one full export in memory and adds only new message records.
-Repeat it to refresh totals. `status` reads the local database offline.
-Session totals already include any unattributed usage. Neither hooks nor
-background sync are installed.
+The observer refreshes active sessions, including earlier turns, without
+scanning unrelated sessions. `init -y` alone registers only; add `--auto-sync`
+to explicitly request installation. `status` reads SQLite offline.
+Session totals already include any unattributed usage. The observer does
+not edit prompts or make model calls.
 
 The database at `$XDG_DATA_HOME/talloc/usage.sqlite3` (default
 `~/.local/share/talloc/usage.sqlite3`) stores project roots, registration

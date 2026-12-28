@@ -1,6 +1,7 @@
 """Command-line interface for talloc."""
 
 import sqlite3
+import shutil
 from contextlib import contextmanager
 from importlib.metadata import version
 from pathlib import Path
@@ -9,7 +10,7 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
-from . import adapters, storage
+from . import adapters, integration, storage
 
 app = typer.Typer(no_args_is_help=True, add_completion=False,
                   pretty_exceptions_show_locals=False)
@@ -58,17 +59,32 @@ def local_errors():
 
 
 @app.command()
-def init(yes: bool = typer.Option(False, "--yes", "-y", help="Confirm registration.")):
+def init(yes: bool = typer.Option(False, "--yes", "-y", help="Confirm listed actions."),
+         auto_sync: bool | None = typer.Option(None, "--auto-sync/--no-auto-sync",
+                                              help="Install the OpenCode usage observer.")):
     """Register the current worktree locally."""
     root = project_root()
     console.print(f"Project: {root}\nStorage: {storage.database_path()}")
-    console.print("Only the project path is registered. No agent settings or history are accessed.")
+    if auto_sync or (auto_sync is None and not yes and shutil.which("opencode")):
+        console.print(f"OpenCode plugin: {integration.plugin_path(root)}")
+        console.print("Automatically sync local usage for active project sessions, including earlier turns.")
+        if auto_sync is None:
+            auto_sync = typer.confirm("Install this observer?", default=True)
     if not yes:
-        typer.confirm("Register this project?", abort=True)
+        typer.confirm("Register and install?" if auto_sync else "Register this project?", abort=True)
     with local_errors():
         created = storage.register(root)
+        if auto_sync:
+            console.print(integration.configure(root, enable=True))
     console.print("Registered." if created else "Already registered.")
-    console.print("Next: talloc sync --session <session-id>")
+    console.print("Next: talloc status" if auto_sync else "Next: talloc sync --session <session-id>")
+
+
+@app.command()
+def disable():
+    """Remove the managed OpenCode observer without deleting usage."""
+    with local_errors():
+        console.print(integration.configure(project_root(), enable=False))
 
 
 @app.command()
