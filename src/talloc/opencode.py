@@ -1,12 +1,26 @@
 """Allowlist only usage counters from an explicitly selected OpenCode V2 session."""
 
 import json
+import os
 import re
 import subprocess
 from hashlib import sha256
 from pathlib import Path
 
 from .usage import Counters, Snapshot
+
+
+def current_session() -> str | None:
+    return os.environ.get("OPENCODE_SESSION_ID")
+
+
+def diagnostic() -> str:
+    try:
+        result = subprocess.run(["opencode", "--version"], capture_output=True,
+                                text=True, check=True, timeout=5)
+        return f"{result.stdout.strip()} (tested: v2.4.4)"
+    except (OSError, subprocess.SubprocessError):
+        return "unavailable. Install OpenCode V2 to sync sessions."
 
 
 def fingerprint(value: str) -> str:

@@ -1,8 +1,6 @@
 """Command-line interface for talloc."""
 
-import os
 import sqlite3
-import subprocess
 from contextlib import contextmanager
 from importlib.metadata import version
 from pathlib import Path
@@ -11,7 +9,7 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
-from . import opencode, storage
+from . import adapters, storage
 
 app = typer.Typer(no_args_is_help=True, add_completion=False,
                   pretty_exceptions_show_locals=False)
@@ -43,12 +41,8 @@ def doctor():
         except sqlite3.OperationalError:
             fts = "unavailable"
     console.print(f"SQLite: {sqlite3.sqlite_version} (FTS5 {fts})")
-    try:
-        result = subprocess.run(["opencode", "--version"], capture_output=True,
-                                text=True, check=True, timeout=5)
-        console.print(f"OpenCode: {result.stdout.strip()} (tested: v2.4.4)")
-    except (OSError, subprocess.SubprocessError):
-        console.print("OpenCode: unavailable. Install OpenCode V2 to sync sessions.")
+    for adapter in adapters.registry.values():
+        console.print(f"{adapter.name}: {adapter.diagnostic()}")
 
 
 @contextmanager
@@ -78,20 +72,22 @@ def init(yes: bool = typer.Option(False, "--yes", "-y", help="Confirm registrati
 
 
 @app.command()
-def sync(session: str = typer.Option("", "--session", "-s", help="Defaults to OPENCODE_SESSION_ID.")):
-    """Import counters for one OpenCode session. Discard transcript content."""
+def sync(session: str = typer.Option("", "--session", "-s", help="Defaults to the active session."),
+         agent: str = typer.Option("", "--agent", help="Override harness detection.")):
+    """Import counters for one session. Discard transcript content."""
     root = project_root()
     with local_errors():
         if not storage.database_path().exists():
             raise LookupError("Run 'talloc init' in this project first.")
         with storage.database() as db:
             storage.project_id(db, root)
-        selected = session or os.environ.get("OPENCODE_SESSION_ID")
-        if not selected:
-            raise ValueError("Use 'talloc sync --session <session-id>' outside OpenCode.")
-        sample = opencode.fetch(selected, root)
+        key, selected = adapters.select(agent, session)
+        adapter = adapters.registry[key]
+        sample = adapter.fetch(selected, root)
+        if sample.agent != key:
+            raise ValueError("Unexpected session source.")
         added = storage.save(root, sample)
-    console.print(f"Synced OpenCode: {added} new assistant messages. Run 'talloc status'.")
+    console.print(f"Synced {adapter.name}: {added} new assistant messages. Run 'talloc status'.")
 
 
 @app.command()
@@ -109,7 +105,7 @@ def status():
 
 
 def show_usage(agent, sessions, messages):
-    label = "OpenCode" if agent == "opencode" else agent
+    label = adapters.registry[agent].name if agent in adapters.registry else agent
     console.print(f"{label} sessions: {sessions[0]} · Assistant messages: {messages[0]}")
     table = Table("Tokens")
     for name in ("Session total", "Assistant", "Difference"):

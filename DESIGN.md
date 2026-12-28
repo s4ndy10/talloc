@@ -75,7 +75,11 @@ Python 3.11+, Typer/Rich, Pydantic, SQLite with FTS5, FastMCP or official MCP SD
 
 ## 4. Integration contract and feasibility gate
 
-Start with OpenCode V2 as the candidate adapter. Defer Claude Code and Codex until real sessions are available for validation. See [OpenCode feasibility](docs/opencode.md) for evidence and unresolved accounting questions. Before implementation, consult official documentation and capture sanitized fixtures from real sessions. Do not invent event fields or assume a hook can replace a prompt.
+Design for any coding agent or harness. OpenCode V2 is the first adapter, not a dependency of the shared accounting, memory or optimization logic. Defer Claude Code and Codex until real sessions are available for validation. See [OpenCode feasibility](docs/opencode.md) for evidence and unresolved accounting questions. Before implementation, consult official documentation and capture sanitized fixtures from real sessions. Do not invent event fields or assume a hook can replace a prompt.
+
+`init` should detect all supported harnesses, offer one setup preview, then attach approved integrations independently. Keep one project memory across tools while scoping session identities, native usage, limits and configuration to each harness. Do not sum incompatible counters or double-count the same underlying request observed by multiple integrations. A missing or failing integration must not disrupt the others.
+
+Prefer documented native hooks for automatic help. A harness with usage exports but no hooks can support tracking; one with only MCP may request context but cannot guarantee automatic preflight. Report unsupported features at setup. Verify each capability per harness version before advertising it. The same developer workflow should apply wherever the harness permits it.
 
 Adapter interface:
 

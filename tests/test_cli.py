@@ -4,12 +4,33 @@ from pathlib import Path
 
 from typer.testing import CliRunner
 
-from talloc import storage
+from talloc import adapters, storage
 from talloc.cli import app
 from talloc.usage import Counters, Snapshot
 
 
 runner = CliRunner()
+
+
+def test_ambiguous_harness_requires_selection(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    monkeypatch.setenv("OPENCODE_SESSION_ID", "ses_active")
+    monkeypatch.chdir(tmp_path)
+    assert runner.invoke(app, ["init", "-y"]).exit_code == 0
+    calls = []
+
+    def fetch(session, root):
+        calls.append((session, root))
+        usage = Counters(10, 2, 0, 0, 0)
+        return Snapshot("test", "hash", usage, {"message": usage})
+
+    adapter = adapters.Adapter("Test harness", lambda: "ok", lambda: "active", fetch)
+    monkeypatch.setitem(adapters.registry, "test", adapter)
+    assert "Multiple active" in runner.invoke(app, ["sync"]).output
+    assert not calls
+    assert runner.invoke(app, ["sync", "--agent", "test"]).exit_code == 0
+    assert calls == [("active", tmp_path.resolve())]
+    assert "Test harness" in runner.invoke(app, ["status"]).output
 
 
 def test_migrate_existing_usage_and_isolate_matching_ids(tmp_path, monkeypatch):
