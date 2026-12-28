@@ -9,3 +9,10 @@ See the [technical design](DESIGN.md) for the proposed workflow and milestones.
 in the design are proposals, not an installable product yet.
 
 See [M0 evidence and acceptance checks](docs/claude-code.md).
+
+Try the offline protocol demo with Python 3.11+ (no agent or API key needed):
+
+```sh
+python3 examples/m0_probe.py preflight
+python3 -m unittest discover -s tests -v
+```

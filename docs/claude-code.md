@@ -29,6 +29,15 @@ Reuse the four operations in [design §4](../DESIGN.md#4-integration-contract-an
 - `preview_install(project_root)` describes changes without writing settings.
   Use explicit preflight if context delivery cannot be verified.
 
+## Offline check
+
+On Linux, Python 3.14.11, `python3 examples/m0_probe.py preflight` printed
+one fixed suggestion. `python3 -m unittest discover -s tests -v` passed 2 tests:
+the reduced documentation example produced only that suggestion in the
+context envelope, and malformed or unrelated inputs exited silently.
+This exercises the explicit fallback and message format, not actual hook
+delivery, adaptive coaching or accounting.
+
 ## Evidence still required
 
 1. With contributor permission, obtain a short completed session and an
@@ -39,5 +48,5 @@ Reuse the four operations in [design §4](../DESIGN.md#4-integration-contract-an
    credentials and environment data. Review before sharing. Never commit raw logs.
 3. Import twice, compare each native counter with the independent report,
    and verify another worktree gets no records. Document any discrepancy.
-4. Demonstrate advice in a consenting test session, including failure behavior,
-   or exercise explicit preflight. A JSON format check alone is insufficient.
+4. Before enabling automatic delivery, demonstrate advice in a consenting
+   test session, including failure behavior. Until then use explicit preflight.
