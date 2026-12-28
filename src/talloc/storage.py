@@ -5,7 +5,7 @@ import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
 
-from .opencode import Snapshot
+from .usage import Snapshot
 
 
 def database_path() -> Path:
@@ -32,7 +32,7 @@ def database():
             db.execute("BEGIN IMMEDIATE")
             db.execute("CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY)")
             version = db.execute("SELECT coalesce(max(version),0) FROM schema_migrations").fetchone()[0]
-            if version > 2:
+            if version > 3:
                 raise sqlite3.DatabaseError("unsupported schema")
             if version < 1:
                 db.execute("""CREATE TABLE projects(
@@ -49,6 +49,12 @@ def database():
                     input INTEGER, output INTEGER, reasoning INTEGER, cache_read INTEGER,
                     cache_write INTEGER, PRIMARY KEY(session_key, message_key))""")
                 db.execute("INSERT INTO schema_migrations VALUES (2)")
+            if version < 3:
+                # All v2 rows came from OpenCode. Update both sides atomically.
+                db.execute("PRAGMA defer_foreign_keys=ON")
+                db.execute("UPDATE sessions SET key='opencode:' || key")
+                db.execute("UPDATE usage_records SET session_key='opencode:' || session_key")
+                db.execute("INSERT INTO schema_migrations VALUES (3)")
             yield db
     finally:
         db.close()
@@ -89,14 +95,19 @@ def save(root: Path, sample: Snapshot) -> int:
         return len(new)
 
 
-def summary(root: Path):
+def summaries(root: Path):
     if not database_path().exists():
         raise LookupError("Run 'talloc init' in this project first.")
     with database() as db:
         project = project_id(db, root)
-        sessions = db.execute("""SELECT count(*), sum(input), sum(output), sum(reasoning),
-            sum(cache_read), sum(cache_write) FROM sessions WHERE project_id=?""", (project,)).fetchone()
-        messages = db.execute("""SELECT count(*), sum(input), sum(output), sum(reasoning),
-            sum(cache_read), sum(cache_write) FROM usage_records WHERE session_key IN
-            (SELECT key FROM sessions WHERE project_id=?)""", (project,)).fetchone()
-        return sessions, messages
+        sessions = db.execute("""SELECT substr(key,1,instr(key,':')-1) AS agent,
+            count(*), sum(input), sum(output), sum(reasoning), sum(cache_read), sum(cache_write)
+            FROM sessions WHERE project_id=? GROUP BY agent ORDER BY agent""", (project,))
+        result = {}
+        for agent, *totals in sessions:
+            messages = db.execute("""SELECT count(*), sum(input), sum(output), sum(reasoning),
+                sum(cache_read), sum(cache_write) FROM usage_records WHERE session_key IN
+                (SELECT key FROM sessions WHERE project_id=? AND substr(key,1,instr(key,':')-1)=?)""",
+                (project, agent)).fetchone()
+            result[agent] = (tuple(totals), messages)
+        return result

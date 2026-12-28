@@ -99,12 +99,18 @@ def status():
     """Show usage stored for this project."""
     root = project_root()
     with local_errors():
-        sessions, messages = storage.summary(root)
+        summaries = storage.summaries(root)
     console.print(f"Project: {root}")
-    if not sessions[0]:
+    if not summaries:
         console.print("No sessions imported. Token usage is unknown. Run 'talloc sync'.")
         return
-    console.print(f"OpenCode sessions: {sessions[0]} · Assistant messages: {messages[0]}")
+    for agent, (sessions, messages) in summaries.items():
+        show_usage(agent, sessions, messages)
+
+
+def show_usage(agent, sessions, messages):
+    label = "OpenCode" if agent == "opencode" else agent
+    console.print(f"{label} sessions: {sessions[0]} · Assistant messages: {messages[0]}")
     table = Table("Tokens")
     for name in ("Session total", "Assistant", "Difference"):
         table.add_column(name, justify="right")

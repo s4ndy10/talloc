@@ -3,18 +3,10 @@
 import json
 import re
 import subprocess
-from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
 
-Counters = tuple[int, int, int, int, int]
-
-
-@dataclass(frozen=True)
-class Snapshot:
-    key: str
-    totals: Counters
-    messages: dict[str, Counters]
+from .usage import Counters, Snapshot
 
 
 def fingerprint(value: str) -> str:
@@ -26,7 +18,7 @@ def counters(tokens: dict) -> Counters:
               tokens["cache"]["read"], tokens["cache"]["write"])
     if any(type(n) is not int or not 0 <= n < 2**63 for n in values):
         raise ValueError("invalid usage")
-    return values
+    return Counters(*values)
 
 
 def parse(export: dict, session_id: str, root: Path) -> Snapshot:
@@ -50,7 +42,7 @@ def parse(export: dict, session_id: str, root: Path) -> Snapshot:
             raise ValueError("conflicting usage")
     if not seen:
         raise ValueError("no assistant evidence")
-    return Snapshot(fingerprint(session_id), counters(info["tokens"]), seen)
+    return Snapshot("opencode", fingerprint(session_id), counters(info["tokens"]), seen)
 
 
 def fetch(session_id: str, root: Path) -> Snapshot:

@@ -6,9 +6,30 @@ from typer.testing import CliRunner
 
 from talloc import storage
 from talloc.cli import app
+from talloc.usage import Counters, Snapshot
 
 
 runner = CliRunner()
+
+
+def test_migrate_existing_usage_and_isolate_matching_ids(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
+    root = tmp_path.resolve()
+    storage.register(root)
+    with storage.database() as db:
+        db.execute("DELETE FROM schema_migrations WHERE version=3")
+        db.execute("INSERT INTO sessions VALUES ('same',1,10,2,0,0,0)")
+        db.execute("INSERT INTO usage_records VALUES ('same','message',10,2,0,0,0)")
+    for agent, count, added in [("opencode", 10, 0), ("test", 20, 1)]:
+        tokens = Counters(count, 2, 0, 0, 0)
+        sample = Snapshot(agent, "same", tokens, {"message": tokens})
+        assert storage.save(root, sample) == added
+        assert storage.save(root, sample) == 0
+    totals = storage.summaries(root)
+    assert totals["opencode"][0] == totals["opencode"][1] == (1, 10, 2, 0, 0, 0)
+    assert totals["test"][0] == totals["test"][1] == (1, 20, 2, 0, 0, 0)
+    with storage.database() as db:
+        assert not db.execute("PRAGMA foreign_key_check").fetchall()
 
 
 def test_registration(tmp_path, monkeypatch):
@@ -65,13 +86,13 @@ def test_incremental_sync_and_isolation(tmp_path, monkeypatch):
     export["messages"].append(last)
     export["info"]["tokens"] = usage(sample["session"])
     assert "1 new" in runner.invoke(app, ["sync"]).output
-    before = storage.summary(root)
+    before = storage.summaries(root)["opencode"]
     assert list(before[0]) == [1, *sample["session"]]
     assert "0 new" in runner.invoke(app, ["sync"]).output
     assert "490" in runner.invoke(app, ["status"]).output
     last["tokens"]["input"] += 1
     assert runner.invoke(app, ["sync"]).exit_code == 1
-    assert storage.summary(root) == before
+    assert storage.summaries(root)["opencode"] == before
     assert b"private" not in storage.database_path().read_bytes()
     other = tmp_path / "second"
     other.mkdir()
