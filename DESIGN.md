@@ -24,20 +24,18 @@ No custom coding agent, LLM proxy, shell-output compressor, automatic model rout
 
 ## 2. User experience
 
-Proposed commands (package and executable availability must be checked before publication; an existing Samba library uses the name talloc):
+Target everyday workflow (package and executable availability must be checked before publication; an existing Samba library uses the name talloc):
 
 ```bash
 pipx install talloc-ai
 cd my-project
 talloc init
-talloc doctor
+# Work directly in OpenCode as usual.
 talloc status
 talloc dashboard
-talloc analyze
-talloc optimize
-talloc mcp
-talloc disable
 ```
+
+Initialization is the only required interaction per project. Status and dashboard are optional analytics. No prompt submission through talloc, per-task approval, manual sync, session ID or separate agent launcher is required in the target workflow. Keep `doctor`, `sync`, `disable` and purge available for diagnostics, recovery and control. The current CLI alpha still requires manual sync.
 
 `init` discovers supported agents, previews configuration changes, obtains consent, registers the project, and imports available historical sessions. It can accept a README/design document for initial memory. A fresh project must work without history. Users continue launching their normal coding agent. Hooks trigger lightweight assistance; the dashboard is optional. `disable` removes only integrations installed by talloc and preserves unrelated settings. Provide a separate explicit purge command for stored data.
 
@@ -89,9 +87,9 @@ class AgentAdapter(Protocol):
     def preview_install(self, project_root: Path) -> IntegrationPlan: ...
 ```
 
-Capabilities explicitly describe measured usage, prompt observation, context injection, tool events, session-end events, interruption and sub-agent attribution. Unsupported capabilities degrade gracefully. A pre-prompt hook may add context or advice only if documented; otherwise use an explicit preflight CLI command or MCP call. MCP does not intercept model requests or guarantee tool invocation. Never proxy private endpoints or bypass provider restrictions.
+Capabilities explicitly describe measured usage, prompt observation, context injection, tool events, session-end events, interruption and sub-agent attribution. A pre-prompt hook may add context or advice only if documented. MCP does not intercept model requests or guarantee tool invocation. Never proxy private endpoints or bypass provider restrictions.
 
-Gate: demonstrate a real session import, correct project attribution, reconciled usage totals, and one supported proactive assistance path. If proactive hooks are unavailable, ship an explicit preflight workflow and label that limitation.
+Gate: demonstrate a real session import, correct project attribution, reconciled usage totals, and one supported proactive assistance path. If hooks are unavailable, report the limitation at initialization and use observation only where supported. An explicit preflight demo does not qualify as automatic assistance.
 
 ## 5. Data model and accounting
 
@@ -106,6 +104,8 @@ Stage taxonomy: planning, architecture, implementation, debugging/rework, testin
 ## 6. Proactive optimization loop
 
 ### Before a task
+
+Preflight is internal to the agent integration. Run cheap checks once per submitted user turn, not on every tool continuation. Never display a prompt score, ask the user to review an optimization, or require resubmission. Preserve the original prompt. If a decision requires developer input, leave clarification to the coding agent's normal conversation. On timeout, error or weak evidence, pass through unchanged.
 
 1. Resolve project and task identity.
 2. Apply cheap rules: trivial task bypass, repeated request, known constraint or failure.
@@ -229,7 +229,7 @@ Keep business logic in reusable services; CLI, hooks, dashboard and MCP are thin
 |---|---|---|
 | M0 (2–3 days) | Verify adapter and hook feasibility | Real sanitized session, usage reconciliation, proactive hook or explicit fallback |
 | M1 (week 1) | CLI, SQLite, incremental ingestion | Repeated import produces identical totals; project isolation |
-| M2 (week 2) | Stage attribution and preflight | Correctable labels; bounded advice delivered before supported execution |
+| M2 (week 2) | Automatic OpenCode preflight and stage attribution | After init, ordinary prompts trigger bounded assistance at most once per turn; usage refreshes without manual sync; plugin failure never blocks work |
 | M3 (week 3) | Project memory, hybrid RAG, MCP | Relevant context within budget; client interoperability |
 | M4 (week 4) | Prompt and diagnostic agents, supervisor | Selective routing, evidence-backed findings, recorded overhead |
 | M5 (week 5) | Dashboard and runtime detection | Live refresh, actionable findings, fail-open hooks |
