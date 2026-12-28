@@ -16,7 +16,7 @@ SKIP_DIRS = frozenset("""
     .parcel-cache .angular .bundle .eggs .secret .secrets secrets .credentials
 """.split())
 SKIP_FILES = frozenset("""
-    .ds_store thumbs.db .netrc .npmrc .pypirc .envrc .git-credentials
+    .git .ds_store thumbs.db .netrc .npmrc .pypirc .envrc .git-credentials
     .htpasswd id_rsa id_dsa id_ecdsa id_ed25519 kubeconfig .coverage
 """.split())
 SKIP_SUFFIXES = (

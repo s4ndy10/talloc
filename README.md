@@ -21,10 +21,37 @@ From this checkout with [uv](https://docs.astral.sh/uv/):
 ```sh
 uv sync --locked
 uv run talloc doctor
+uv run talloc scan --files  # optional preview
 uv run talloc init
 # Work in OpenCode as usual, then:
 uv run talloc status
 ```
+
+### Project discovery
+
+`init` automatically previews file and directory counts. `talloc scan`
+works before registration; add `--files` to list included relative paths.
+Discovery starts at the nearest Git worktree root, or the current directory
+outside Git. Empty projects are supported. The scanner reads filesystem
+metadata and ignore rules only. It does not store the inventory, index
+source code, contact a model or install plugins.
+
+- Nested `.gitignore` files apply relative to their directory, even without
+  Git installed. Rules apply to tracked paths too. Git's global excludes
+  and `.git/info/exclude` are not consulted.
+- To exclude more paths, add Git-style patterns to `.tallocignore` at the
+  project root, for example `private/` or `**/fixtures/*.json`. Exceptions
+  in this file cannot override Git exclusions or built-in safeguards.
+- Discovery skips symlinks, nested repositories, special files, common
+  dependency and build directories, and likely secrets such as `.env`
+  and private keys. Filename filtering cannot identify every secret.
+  Explicit `--memory` approvals are separate from discovery.
+- A pruned directory counts as one skipped entry. A scan stops at 100,000
+  examined entries or 64 directory levels. Unreadable, invalid or oversized
+  (over 128 KiB) rule files exclude their subtree. `scan` reports incomplete
+  results with exit code 1; `init` can still register the project.
+
+### OpenCode setup
 
 Accept the OpenCode observer during `init` for automatic usage tracking.
 Already registered? Run `uv run talloc init --auto-sync`. The generated

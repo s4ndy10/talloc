@@ -11,6 +11,7 @@ from rich.console import Console
 from rich.table import Table
 
 from . import adapters, integration, memory, storage
+from .discovery import scanner
 
 app = typer.Typer(no_args_is_help=True, add_completion=False,
                   pretty_exceptions_show_locals=False)
@@ -58,6 +59,34 @@ def local_errors():
         raise typer.Exit(1) from None
 
 
+def preview(root: Path, files: bool = False) -> scanner.Scan:
+    try:
+        result = scanner.scan(root)
+    except OSError:
+        typer.echo("Cannot open the project directory.", err=True)
+        raise typer.Exit(1) from None
+    console.print(f"Files: {len(result.files):,} · Directories: {result.directories:,} · "
+                  f"Skipped: {result.skipped:,}")
+    if result.errors:
+        console.print(f"Partial scan: {result.errors} inaccessible entries or invalid ignore files.")
+    if result.truncated:
+        console.print("Partial scan: entry or depth limit reached.")
+    if files:
+        for item in result.files:
+            typer.echo(item.path)
+    return result
+
+
+@app.command()
+def scan(files: bool = typer.Option(False, "--files", help="List included project-relative paths.")):
+    """Preview discovery without registering, indexing or writing files."""
+    root = project_root()
+    console.print(f"Project: {root}")
+    result = preview(root, files)
+    if result.errors or result.truncated:
+        raise typer.Exit(1)
+
+
 @app.command()
 def init(yes: bool = typer.Option(False, "--yes", "-y", help="Confirm listed actions."),
          notes: list[str] = typer.Option([], "--memory", help="Approve a Markdown file for automatic context. Repeat for each source."),
@@ -66,6 +95,7 @@ def init(yes: bool = typer.Option(False, "--yes", "-y", help="Confirm listed act
     """Register the current worktree locally."""
     root = project_root()
     console.print(f"Project: {root}\nStorage: {storage.database_path()}")
+    preview(root)
     if notes:
         console.print(f"Memory plugin: {integration.plugin_path(root, True)}")
         console.print("Replace the local memory index with: " + ", ".join(notes))
