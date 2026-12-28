@@ -1,0 +1,23 @@
+[build-system]
+requires = ["hatchling==1.27.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "talloc-ai"
+version = "0.1.0a1"
+description = "Local-first token accounting for coding agents"
+requires-python = ">=3.11"
+dependencies = ["typer==0.16.1", "rich==14.1.0", "click==8.2.1"]
+
+[project.scripts]
+talloc = "talloc.cli:app"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/talloc"]
+
+[dependency-groups]
+dev = ["pytest==8.4.2"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
