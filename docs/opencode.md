@@ -44,6 +44,12 @@ use manual sync to recover a supported history.
 
 ## Snapshot result
 
+For the optional memory check use `--memory` instead of `--observer` in
+the SDK experiment above. Across four two-turn sessions, the mock provider
+received one project reference on each matching first request, none on the
+unrelated follow-up or title requests, and no additional model calls.
+The exported user prompt was unchanged. This checks delivery, not savings.
+
 With permission, `examples/opencode_probe.py` reduced the current session
 export in memory to `tests/opencode_usage.json`. Its session row and 52
 assistant rows contain only integers in this order:

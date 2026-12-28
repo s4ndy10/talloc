@@ -1,6 +1,6 @@
 // Integration test: OpenCode owns the session, only the model transport is fake.
 import assert from "node:assert/strict"
-import { mkdtempSync, rmSync } from "node:fs"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { execFileSync } from "node:child_process"
@@ -8,7 +8,11 @@ import { fileURLToPath } from "node:url"
 import { OpenCode } from "@opencode/sdk"
 
 const directory = mkdtempSync(join(tmpdir(), "talloc-m0-"))
-const observe = process.argv.includes("--observer")
+const memory = process.argv.includes("--memory")
+const observe = memory || process.argv.includes("--observer")
+const reference = "The dashboard server must bind to localhost."
+const task = "Build the dashboard server."
+const deliveries = []
 const cli = (...args) => execFileSync("talloc", args, {
   cwd: directory, encoding: "utf8", env: { PATH: process.env.PATH, XDG_DATA_HOME: directory },
 })
@@ -30,6 +34,7 @@ async function transport(input, init) {
   assert.equal(request.url, "https://fixture.invalid/v1/chat/completions")
   const body = await request.json()
   const title = JSON.stringify(body.messages).includes("Reply with only the title.")
+  if (memory) deliveries.push({ title, matches: JSON.stringify(body.messages).split(reference).length - 1 })
   calls.push(title ? "title" : "assistant")
   // Distinct synthetic counters, deliberately unrelated to the historical gap.
   const [prompt_tokens, completion_tokens] = title ? [17, 3] : [101, 7]
@@ -48,12 +53,13 @@ async function transport(input, init) {
 
 async function trial(client, automatic, persist) {
   calls.length = 0
+  deliveries.length = 0
   const { id: sessionID } = await client.sessions.create({
     location: { directory }, model, title: automatic ? undefined : "Preset",
   })
   const api = client.experimental.session
   for (let turn = 1; turn <= 2; turn++) {
-    await client.sessions.prompt({ sessionID, text: "Say hello." })
+    await client.sessions.prompt({ sessionID, text: memory && turn === 1 ? task : "Say hello." })
     await api.wait({ sessionID })
     if (automatic && turn === 1) {
       // Naming is a background task. Session idle alone isn't a barrier.
@@ -71,6 +77,12 @@ async function trial(client, automatic, persist) {
     assert.equal(calls.filter(c => c === "title").length, Number(automatic))
     assert.equal(calls.filter(c => c === "assistant").length, turn)
     const data = await api.export({ sessionID })
+    if (memory) {
+      assert.equal(JSON.stringify(data.messages).includes(reference), false)
+      assert.equal(data.messages.find(m => m.type === "user").text, task)
+      assert.deepEqual(deliveries.filter(d => !d.title).map(d => d.matches), turn === 1 ? [1] : [1, 0])
+      assert(!deliveries.some(d => d.title && d.matches))
+    }
     const probe = fileURLToPath(new URL("../examples/opencode_probe.py", import.meta.url))
     const result = JSON.parse(execFileSync("python3", [probe], {
       cwd: directory, input: JSON.stringify({ data }), env: { PATH: process.env.PATH, OPENCODE_SESSION_ID: sessionID },
@@ -95,7 +107,10 @@ async function trial(client, automatic, persist) {
 }
 
 try {
-  if (observe) cli("init", "--auto-sync", "-y")
+  if (memory) {
+    writeFileSync(join(directory, "DESIGN.md"), reference)
+    cli("init", "--memory", "DESIGN.md", "-y")
+  } else if (observe) cli("init", "--auto-sync", "-y")
   for (const persist of [true, false]) {
     const client = await OpenCode.create({
       database: { path: ":memory:" }, events: { persist }, fetch: transport,

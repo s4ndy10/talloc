@@ -10,7 +10,7 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
-from . import adapters, integration, storage
+from . import adapters, integration, memory, storage
 
 app = typer.Typer(no_args_is_help=True, add_completion=False,
                   pretty_exceptions_show_locals=False)
@@ -60,20 +60,31 @@ def local_errors():
 
 @app.command()
 def init(yes: bool = typer.Option(False, "--yes", "-y", help="Confirm listed actions."),
+         notes: list[str] = typer.Option([], "--memory", help="Approve a Markdown file for automatic context. Repeat for each source."),
          auto_sync: bool | None = typer.Option(None, "--auto-sync/--no-auto-sync",
                                               help="Install the OpenCode usage observer.")):
     """Register the current worktree locally."""
     root = project_root()
     console.print(f"Project: {root}\nStorage: {storage.database_path()}")
+    if notes:
+        console.print(f"Memory plugin: {integration.plugin_path(root, True)}")
+        console.print("Replace the local memory index with: " + ", ".join(notes))
+        console.print("Relevant excerpts may be sent to your configured OpenCode model with your prompt.")
+        if auto_sync is None:
+            auto_sync = True
     if auto_sync or (auto_sync is None and not yes and shutil.which("opencode")):
         console.print(f"OpenCode plugin: {integration.plugin_path(root)}")
         console.print("Automatically sync local usage for active project sessions, including earlier turns.")
         if auto_sync is None:
             auto_sync = typer.confirm("Install this observer?", default=True)
     if not yes:
-        typer.confirm("Register and install?" if auto_sync else "Register this project?", abort=True)
+        typer.confirm("Register and install?" if auto_sync or notes else "Register this project?", abort=True)
     with local_errors():
         created = storage.register(root)
+        if notes:
+            count = memory.index(root, notes)
+            console.print(f"Indexed {count} passages.")
+            console.print(integration.configure(root, enable=True, memory=True))
         if auto_sync:
             console.print(integration.configure(root, enable=True))
     console.print("Registered." if created else "Already registered.")
@@ -81,10 +92,14 @@ def init(yes: bool = typer.Option(False, "--yes", "-y", help="Confirm listed act
 
 
 @app.command()
-def disable():
-    """Remove the managed OpenCode observer without deleting usage."""
+def disable(forget_memory: bool = typer.Option(False, "--forget-memory", help="Clear this project's indexed passages.")):
+    """Remove managed OpenCode plugins without deleting usage."""
     with local_errors():
+        console.print(integration.configure(project_root(), enable=False, memory=True))
         console.print(integration.configure(project_root(), enable=False))
+        if forget_memory:
+            memory.index(project_root(), [])
+            console.print("Cleared indexed project memory.")
 
 
 @app.command()

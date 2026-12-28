@@ -24,6 +24,8 @@ def read_note(root: Path, name: str) -> tuple[str, str]:
     path = root / name
     if (Path(name).is_absolute() or ".." in Path(name).parts or path.suffix.lower() != ".md"
             or path.resolve() != path or not path.is_file() or path.stat().st_size > MAX_FILE
+            or ".git" in path.relative_to(root).parts
+            or any((root / p / ".git").exists() for p in Path(name).parents if p != Path("."))
             or len(name) > 160 or not name.isprintable() or SECRET.search(name)):
         raise ValueError("Use a project-relative Markdown file up to 512 KiB, without symlinks.")
     data = path.read_bytes()

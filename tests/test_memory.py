@@ -2,8 +2,10 @@ import json
 import sqlite3
 
 import pytest
+from typer.testing import CliRunner
 
 from talloc import memory, storage
+from talloc.cli import app
 
 
 @pytest.fixture
@@ -42,8 +44,25 @@ def test_unsafe_notes_rejected_before_storage(project):
     private.write_text("password=not-a-real-key")
     (project / "link.md").symlink_to(private)
     (project / "secret.md").write_bytes(private.read_bytes())
-    for name in ("../private.md", str(private), "link.md", "secret.md"):
+    (project / "nested" / ".git").mkdir(parents=True)
+    (project / "nested" / "design.md").write_text("Another project's decisions.")
+    for name in ("../private.md", str(private), "link.md", "secret.md", "nested/design.md"):
         with pytest.raises(ValueError):
             memory.index(project, [name])
     with sqlite3.connect(storage.database_path()) as db:
         assert not db.execute("SELECT 1 FROM sqlite_master WHERE name='memory_items'").fetchone()
+
+
+def test_memory_is_opt_in_and_removable(project, monkeypatch):
+    runner = CliRunner()
+    monkeypatch.chdir(project)
+    (project / "README.md").write_text("Bind the dashboard server to localhost.")
+    plugin = project / ".opencode/plugins/talloc-memory.js"
+    assert runner.invoke(app, ["init", "--auto-sync", "-y"]).exit_code == 0
+    assert not plugin.exists()
+    assert runner.invoke(app, ["init", "--memory", "README.md", "-y"]).exit_code == 0
+    assert plugin.exists()
+    assert memory.retrieve(project, "dashboard server")
+    assert runner.invoke(app, ["disable", "--forget-memory"]).exit_code == 0
+    assert not plugin.exists()
+    assert not memory.retrieve(project, "dashboard server")

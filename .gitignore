@@ -12,3 +12,4 @@ build/
 .talloc/
 node_modules/
 .opencode/plugins/talloc.js
+.opencode/plugins/talloc-memory.js
