@@ -5,6 +5,8 @@ import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
 
+from .opencode import Snapshot
+
 
 def database_path() -> Path:
     home = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
@@ -30,13 +32,23 @@ def database():
             db.execute("BEGIN IMMEDIATE")
             db.execute("CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY)")
             version = db.execute("SELECT coalesce(max(version),0) FROM schema_migrations").fetchone()[0]
-            if version > 1:
+            if version > 2:
                 raise sqlite3.DatabaseError("unsupported schema")
             if version < 1:
                 db.execute("""CREATE TABLE projects(
                     id INTEGER PRIMARY KEY, root TEXT UNIQUE NOT NULL,
                     created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)""")
                 db.execute("INSERT INTO schema_migrations VALUES (1)")
+            if version < 2:
+                db.execute("""CREATE TABLE sessions(
+                    key TEXT PRIMARY KEY, project_id INTEGER NOT NULL REFERENCES projects(id),
+                    input INTEGER, output INTEGER, reasoning INTEGER, cache_read INTEGER,
+                    cache_write INTEGER)""")
+                db.execute("""CREATE TABLE usage_records(
+                    session_key TEXT REFERENCES sessions(key), message_key TEXT,
+                    input INTEGER, output INTEGER, reasoning INTEGER, cache_read INTEGER,
+                    cache_write INTEGER, PRIMARY KEY(session_key, message_key))""")
+                db.execute("INSERT INTO schema_migrations VALUES (2)")
             yield db
     finally:
         db.close()
@@ -53,3 +65,38 @@ def project_id(db: sqlite3.Connection, root: Path) -> int:
     if not row:
         raise LookupError("Run 'talloc init' in this project first.")
     return row[0]
+
+
+def save(root: Path, sample: Snapshot) -> int:
+    """Append unseen messages and replace, never sum, the cumulative session counters."""
+    with database() as db:
+        project = project_id(db, root)
+        old = db.execute("SELECT * FROM sessions WHERE key=?", (sample.key,)).fetchone()
+        if old:
+            if old[1] != project or any(a > b for a, b in zip(old[2:], sample.totals, strict=True)):
+                raise ValueError("Session belongs to another project or counters regressed.")
+        previous = db.execute("SELECT * FROM usage_records WHERE session_key=?", (sample.key,))
+        new = sample.messages.copy()
+        for row in previous:
+            if new.pop(row[1], None) != row[2:]:
+                raise ValueError("Previously imported messages changed or disappeared.")
+        db.execute("""INSERT INTO sessions VALUES (?,?,?,?,?,?,?)
+                      ON CONFLICT(key) DO UPDATE SET input=excluded.input, output=excluded.output,
+                      reasoning=excluded.reasoning, cache_read=excluded.cache_read,
+                      cache_write=excluded.cache_write""", (sample.key, project, *sample.totals))
+        db.executemany("INSERT INTO usage_records VALUES (?,?,?,?,?,?,?)",
+                       ((sample.key, key, *usage) for key, usage in new.items()))
+        return len(new)
+
+
+def summary(root: Path):
+    if not database_path().exists():
+        raise LookupError("Run 'talloc init' in this project first.")
+    with database() as db:
+        project = project_id(db, root)
+        sessions = db.execute("""SELECT count(*), sum(input), sum(output), sum(reasoning),
+            sum(cache_read), sum(cache_write) FROM sessions WHERE project_id=?""", (project,)).fetchone()
+        messages = db.execute("""SELECT count(*), sum(input), sum(output), sum(reasoning),
+            sum(cache_read), sum(cache_write) FROM usage_records WHERE session_key IN
+            (SELECT key FROM sessions WHERE project_id=?)""", (project,)).fetchone()
+        return sessions, messages

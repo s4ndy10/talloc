@@ -1,5 +1,6 @@
 """Command-line interface for talloc."""
 
+import os
 import sqlite3
 import subprocess
 from contextlib import contextmanager
@@ -8,8 +9,9 @@ from pathlib import Path
 
 import typer
 from rich.console import Console
+from rich.table import Table
 
-from . import storage
+from . import opencode, storage
 
 app = typer.Typer(no_args_is_help=True, add_completion=False,
                   pretty_exceptions_show_locals=False)
@@ -53,7 +55,7 @@ def doctor():
 def local_errors():
     try:
         yield
-    except LookupError as exc:
+    except (LookupError, ValueError) as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(1) from None
     except (OSError, sqlite3.Error):
@@ -72,6 +74,24 @@ def init(yes: bool = typer.Option(False, "--yes", "-y", help="Confirm registrati
     with local_errors():
         created = storage.register(root)
     console.print("Registered." if created else "Already registered.")
+    console.print("Next: talloc sync --session <session-id>")
+
+
+@app.command()
+def sync(session: str = typer.Option("", "--session", "-s", help="Defaults to OPENCODE_SESSION_ID.")):
+    """Import counters for one OpenCode session. Discard transcript content."""
+    root = project_root()
+    with local_errors():
+        if not storage.database_path().exists():
+            raise LookupError("Run 'talloc init' in this project first.")
+        with storage.database() as db:
+            storage.project_id(db, root)
+        selected = session or os.environ.get("OPENCODE_SESSION_ID")
+        if not selected:
+            raise ValueError("Use 'talloc sync --session <session-id>' outside OpenCode.")
+        sample = opencode.fetch(selected, root)
+        added = storage.save(root, sample)
+    console.print(f"Synced OpenCode: {added} new assistant messages. Run 'talloc status'.")
 
 
 @app.command()
@@ -79,9 +99,23 @@ def status():
     """Show usage stored for this project."""
     root = project_root()
     with local_errors():
-        if not storage.database_path().exists():
-            raise LookupError("Run 'talloc init' in this project first.")
-        with storage.database() as db:
-            storage.project_id(db, root)
+        sessions, messages = storage.summary(root)
     console.print(f"Project: {root}")
-    console.print("No sessions imported. Token usage is unknown.")
+    if not sessions[0]:
+        console.print("No sessions imported. Token usage is unknown. Run 'talloc sync'.")
+        return
+    console.print(f"OpenCode sessions: {sessions[0]} · Assistant messages: {messages[0]}")
+    table = Table("Tokens")
+    for name in ("Session total", "Assistant", "Difference"):
+        table.add_column(name, justify="right")
+    labels = ("Input", "Output", "Reasoning", "Cache read", "Cache write")
+    gaps = []
+    for label, total, attributed in zip(labels, sessions[1:], messages[1:], strict=True):
+        gap = total - attributed
+        gaps.append(gap)
+        table.add_row(label, f"{total:,}", f"{attributed:,}", f"{gap:,}")
+    console.print(table)
+    if min(gaps) < 0:
+        console.print("Mismatch: assistant usage exceeds session usage. Retry after the session settles.")
+    elif any(gaps):
+        console.print("Unattributed usage is included in session totals. Its source is unknown.")

@@ -5,8 +5,40 @@ Build more. Consume less.
 A local-first companion for measuring and reducing coding-agent token usage.
 See the [technical design](DESIGN.md) for the proposed workflow and milestones.
 
-**Current milestone: M0 — OpenCode V2 integration feasibility.** The commands
-in the design are proposals, not an installable product yet.
+**M1 — local CLI alpha.** Requires Python 3.11+. Tested with OpenCode v2.4.4
+on Linux. No model API key needed.
+
+## Quick start
+
+From this checkout with [uv](https://docs.astral.sh/uv/):
+
+```sh
+uv sync --locked
+uv run talloc doctor
+uv run talloc init
+uv run talloc sync --session <session-id>
+uv run talloc status
+```
+
+Replace `<session-id>` with the OpenCode session ID for this worktree.
+Inside an OpenCode shell, `uv run talloc sync` uses `OPENCODE_SESSION_ID`.
+For other projects, install from this checkout with `uv tool install .`,
+then run `talloc` in the target repository.
+
+`init` asks before registering the Git worktree root (current directory outside
+Git). `sync` reads one full export in memory and adds only new message records.
+Repeat it to refresh totals. `status` reads the local database offline.
+Session totals already include any unattributed usage. Neither hooks nor
+background sync are installed.
+
+The database at `$XDG_DATA_HOME/talloc/usage.sqlite3` (default
+`~/.local/share/talloc/usage.sqlite3`) stores project roots, registration
+timestamps, hashed identifiers and numeric counters. Raw transcripts are
+discarded. The first adapter requires sessions started at the registered
+root and rejects moved, forked, compacted, child or incomplete histories.
+If sync fails during an active turn, retry after the response finishes.
+
+Run `uv run pytest -q` for the offline tests.
 
 See [M0 evidence and acceptance checks](docs/opencode.md).
 The [controlled accounting experiment](docs/opencode.md#controlled-accounting-experiment--passed)
