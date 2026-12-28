@@ -69,7 +69,7 @@ Python 3.11+, Typer/Rich, Pydantic, SQLite with FTS5, FastMCP or official MCP SD
 
 ## 4. Integration contract and feasibility gate
 
-Start with Claude Code as the candidate adapter, then Codex. Current hook payloads, log formats, token semantics and MCP configuration are not verified in this design. Before implementation, consult official documentation and capture sanitized fixtures from real sessions. Do not invent event fields or assume a hook can replace a prompt.
+Start with OpenCode V2 as the candidate adapter. Defer Claude Code and Codex until real sessions are available for validation. See [OpenCode feasibility](docs/opencode.md) for evidence and unresolved accounting questions. Before implementation, consult official documentation and capture sanitized fixtures from real sessions. Do not invent event fields or assume a hook can replace a prompt.
 
 Adapter interface:
 
