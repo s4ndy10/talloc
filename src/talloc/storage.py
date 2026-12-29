@@ -32,7 +32,7 @@ def database():
             db.execute("BEGIN IMMEDIATE")
             db.execute("CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY)")
             version = db.execute("SELECT coalesce(max(version),0) FROM schema_migrations").fetchone()[0]
-            if version > 3:
+            if version > 4:
                 raise sqlite3.DatabaseError("unsupported schema")
             if version < 1:
                 db.execute("""CREATE TABLE projects(
@@ -55,6 +55,17 @@ def database():
                 db.execute("UPDATE sessions SET key='opencode:' || key")
                 db.execute("UPDATE usage_records SET session_key='opencode:' || session_key")
                 db.execute("INSERT INTO schema_migrations VALUES (3)")
+            if version < 4:
+                db.execute("""CREATE TABLE IF NOT EXISTS memory_watch(
+                    project INTEGER PRIMARY KEY REFERENCES projects(id),
+                    generation TEXT NOT NULL, digests TEXT NOT NULL)""")
+                # Preserve legacy approvals without expanding their scope.
+                if db.execute("SELECT 1 FROM sqlite_master WHERE name='memory_items'").fetchone():
+                    db.execute("""INSERT OR IGNORE INTO memory_watch
+                        SELECT project, hex(randomblob(16)), json_group_object(source,digest)
+                        FROM (SELECT DISTINCT project,source,digest FROM memory_items WHERE line>0)
+                        GROUP BY project""")
+                db.execute("INSERT INTO schema_migrations VALUES (4)")
             yield db
     finally:
         db.close()

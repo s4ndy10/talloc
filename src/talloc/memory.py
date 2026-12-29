@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 from . import storage
+from .discovery import scanner
 
 MAX_BYTES = 640
 MAX_FILE = 512 * 1024
@@ -27,7 +28,12 @@ def sources(root: Path, paths: set[str], extra: list[str]) -> list[str]:
     selected = {p for p in paths if p.casefold() in DEFAULT_NOTES}
     if storage.database_path().is_file():
         with sqlite3.connect(storage.database_path().as_uri() + "?mode=ro", uri=True) as db:
-            if db.execute("SELECT 1 FROM sqlite_master WHERE name='memory_items'").fetchone():
+            if db.execute("SELECT 1 FROM sqlite_master WHERE name='memory_watch'").fetchone():
+                watch = db.execute("""SELECT digests FROM memory_watch
+                    WHERE project=(SELECT id FROM projects WHERE root=?)""", (str(root),)).fetchone()
+                if watch:
+                    selected.update(paths.intersection(json.loads(watch[0])))
+            elif db.execute("SELECT 1 FROM sqlite_master WHERE name='memory_items'").fetchone():
                 previous = db.execute("""SELECT DISTINCT source FROM memory_items
                     WHERE project=(SELECT id FROM projects WHERE root=?) AND line>0""", (str(root),))
                 selected.update(name for name, in previous if name in paths)
@@ -89,16 +95,86 @@ def index(root: Path, files: list[str], *, paths: set[str] | None = None,
             project UNINDEXED, source UNINDEXED, digest UNINDEXED, line UNINDEXED,
             heading, passage, tokenize='porter unicode61')""")
         db.execute("DELETE FROM memory_items WHERE project=?", (project,))
+        db.execute("DELETE FROM memory_watch WHERE project=?", (project,))
+        if paths is not None or files:
+            watched = dict.fromkeys(files)
+            if paths is not None:
+                watched.update(dict.fromkeys(Path(name).stem.upper() + ".md" for name in DEFAULT_NOTES))
+                watched.update(dict.fromkeys(DEFAULT_NOTES))
+            watched.update({name: digest for name, (digest, _) in notes.items()})
+            db.execute("INSERT INTO memory_watch VALUES (?,hex(randomblob(16)),?)",
+                       (project, json.dumps(watched)))
         for name, (digest, text) in notes.items():
             db.executemany("INSERT INTO memory_items VALUES(?,?,?,?,?,?)",
                            ((project, name, digest, *row) for row in passages(text)))
         count = db.execute("SELECT count(*) FROM memory_items WHERE project=?", (project,)).fetchone()[0]
         # A zero line marks a path-only entry, never a source-code excerpt.
         if paths:
-            db.executemany("INSERT INTO memory_items VALUES(?,?,NULL,0,'',?)",
-                           ((project, path, path.replace("_", " ")) for path in sorted(paths)
-                            if len(path) <= 240 and not SECRET.search(path)))
+            add_paths(db, project, paths)
         return count
+
+
+def add_paths(db: sqlite3.Connection, project: int, paths: set[str]) -> None:
+    db.executemany("INSERT INTO memory_items VALUES(?,?,NULL,0,'',?)",
+                   ((project, path, path.replace("_", " ")) for path in sorted(paths)
+                    if len(path) <= 240 and not SECRET.search(path)))
+
+
+def refresh(root: Path, *, tree: bool = False) -> None:
+    """Refresh approved texts and, off the prompt path, reconcile file names."""
+    if not storage.database_path().is_file():
+        return
+    with sqlite3.connect(storage.database_path().as_uri() + "?mode=ro", uri=True, timeout=0.05) as db:
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE name='memory_watch'").fetchone():
+            return  # The next collector write migrates an older database.
+        project = storage.project_id(db, root)
+        watch = db.execute("SELECT generation,digests FROM memory_watch WHERE project=?",
+                           (project,)).fetchone()
+        if not watch:
+            return
+        existing = {}
+        if tree:
+            existing = dict(db.execute(
+                "SELECT source,rowid FROM memory_items WHERE project=? AND line=0", (project,)))
+
+    digests = json.loads(watch[1])
+    additions, removals = set(), set()
+    if tree:
+        result = scanner.scan(root)
+        paths = {f.path for f in result.files}
+        additions = paths - existing.keys()
+        # Missing entries in a partial scan aren't evidence of deletion.
+        if not result.truncated and not result.errors:
+            removals = existing.keys() - paths
+
+    changed = {}
+    for name, previous in digests.items():
+        digest, text = None, ""
+        if scanner.eligible(root, name):
+            try:
+                digest, text = read_note(root, name)
+            except (ValueError, OSError):
+                pass
+        if digest != previous:
+            digests[name] = digest
+            changed[name] = text
+    if not (changed or additions or removals):
+        return
+
+    with storage.database() as db:
+        # Never replay a scan over a concurrent setup, refresh or forget.
+        if not db.execute("""UPDATE memory_watch SET generation=hex(randomblob(16)), digests=?
+                             WHERE project=? AND generation=?""",
+                          (json.dumps(digests), project, watch[0])).rowcount:
+            return
+        db.executemany("DELETE FROM memory_items WHERE rowid=?",
+                       ((existing[name],) for name in removals))
+        add_paths(db, project, additions)
+        for name, text in changed.items():
+            db.execute("DELETE FROM memory_items WHERE project=? AND source=? AND line>0",
+                       (project, name))
+            db.executemany("INSERT INTO memory_items VALUES(?,?,?,?,?,?)",
+                           ((project, name, digests[name], *row) for row in passages(text)))
 
 
 def terms(text: str) -> set[str]:
@@ -128,6 +204,8 @@ def retrieve(root: Path, prompt: str) -> str:
         if passage.casefold() in prompt.casefold():
             continue
         if source not in checked:
+            if not scanner.eligible(root, source):
+                continue
             try:
                 checked[source] = read_note(root, source)[0]
             except (OSError, ValueError):
@@ -140,8 +218,7 @@ def retrieve(root: Path, prompt: str) -> str:
     for source, searchable in paths:
         if len(words & terms(searchable)) < 2 or source in prompt:
             continue
-        path = root / source
-        if not path.is_relative_to(root) or path.resolve() != path or not path.is_file():
+        if not scanner.eligible(root, source):
             continue
         reference = json.dumps({"source": "project file map", "excerpt": source}, ensure_ascii=False)
         if len(reference.encode()) <= MAX_BYTES:

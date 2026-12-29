@@ -103,7 +103,8 @@ def test_migrate_existing_usage_and_isolate_matching_ids(tmp_path, monkeypatch):
     root = tmp_path.resolve()
     storage.register(root)
     with storage.database() as db:
-        db.execute("DELETE FROM schema_migrations WHERE version=3")
+        db.execute("DELETE FROM schema_migrations WHERE version>=3")
+        db.execute("DROP TABLE memory_watch")
         db.execute("INSERT INTO sessions VALUES ('same',1,10,2,0,0,0)")
         db.execute("INSERT INTO usage_records VALUES ('same','message',10,2,0,0,0)")
     for agent, count, added in [("opencode", 10, 0), ("test", 20, 1)]:

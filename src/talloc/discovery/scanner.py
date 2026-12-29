@@ -29,6 +29,38 @@ class Scan:
     truncated: bool = False
 
 
+def eligible(root: Path, relative: str) -> bool:
+    """Recheck one indexed path against today's boundaries without scanning the tree."""
+    path = Path(relative)
+    if path.is_absolute() or ".." in path.parts or not path.name:
+        return False
+    try:
+        fd = os.open(root, DIR_FLAGS)
+        try:
+            prefix = ""
+            rules = Rules().enter(fd, prefix)
+            for part in path.parts[:-1]:
+                if rules.ignores(prefix + part, True):
+                    return False
+                child = os.open(part, DIR_FLAGS, dir_fd=fd)
+                os.close(fd)
+                fd = child
+                try:
+                    os.stat(".git", dir_fd=fd, follow_symlinks=False)
+                except FileNotFoundError:
+                    pass
+                else:
+                    return False
+                prefix += part + "/"
+                rules = rules.enter(fd, prefix)
+            return (not rules.ignores(prefix + path.name, False)
+                    and stat.S_ISREG(os.stat(path.name, dir_fd=fd, follow_symlinks=False).st_mode))
+        finally:
+            os.close(fd)
+    except (OSError, ValueError):
+        return False
+
+
 def scan(root: Path, *, limit: int = MAX_ENTRIES) -> Scan:
     """Return relative paths and stat data. Never descend into links or other repos."""
     result = Scan()
