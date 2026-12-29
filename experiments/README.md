@@ -52,6 +52,29 @@ different revisions.
   fixtures cannot establish subscription savings or performance on large
   repositories, multi-session agent work or RTK-assisted development.
 
+## Profile a single development session
+
+`python experiments/session_profile.py` is a development probe for the
+current `OPENCODE_SESSION_ID` only. Run from its worktree root. The export
+is processed in memory; output contains numeric counts by fixed category.
+Use `"$work/eval/bin/python" experiments/session_profile.py --model "$work/model.gguf"`
+for the pinned offline Qwen tokenizer instead of the four-character heuristic.
+
+Unlike `talloc status`, this counts **each exported tool result once**, not
+each replay in model context. Inputs are serialized arguments. Outputs
+exclude unrecorded or non-text media. Reports from active sessions can be
+partial. Never add these proxy counts to provider counters.
+
+`repeat_output` counts identical results from identical inputs. For other
+reads, `overlap_output` counts runs of at least eight identical numbered
+lines from a single earlier read of the same path. `candidate_after_markers`
+subtracts a hypothetical reference and ignores spans below 128 net tokens.
+Compaction resets the comparison. The export cannot establish whether an
+earlier read was actually available to the model, what was cached, or
+whether shortening the output would cause extra calls. These figures are
+opportunities to test, not savings. Large outputs and test pass lines
+overlap other counts and must not be summed as separate sources.
+
 ## What counts as a material improvement?
 
 `material_gate` requires every baseline success to be preserved, a positive
