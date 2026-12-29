@@ -39,8 +39,11 @@ report or release artifact when closing an item. Reopen it on regression.
   terminal/build/test output, history, failures and talloc overhead. Show
   coverage, exclusions and uncertainty. Never add estimates to agent totals.
   [Scope and controlled tests](docs/opencode.md#context-profiling)
-- [ ] Validate attribution against controlled model requests and consented
-  real development sessions. Test interrupted, forked, compacted and moved
+- [x] Verify read and test text attribution against [controlled SDK
+  workflows](experiments/README.md#controlled-workflow-profiles), accounting
+  for replay and transport separators.
+- [ ] Validate attribution on consented live development sessions beyond
+  single-export profiles. Test interrupted, forked, compacted and moved
   sessions; explicitly mark unsupported histories as incomplete.
 - [ ] Rank recoverable opportunities by frequency and absolute impact on
   representative workloads. Distinguish necessary high usage from waste.

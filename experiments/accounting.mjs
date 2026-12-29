@@ -1,6 +1,6 @@
 // Integration test: OpenCode owns the session, only the model transport is fake.
 import assert from "node:assert/strict"
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { execFileSync } from "node:child_process"
@@ -11,7 +11,8 @@ const directory = mkdtempSync(join(tmpdir(), "talloc-m0-"))
 const memory = process.argv.includes("--memory")
 const loop = process.argv.includes("--loop")
 const reads = process.argv.includes("--reads")
-const observe = reads || memory || loop || process.argv.includes("--observer")
+const workflows = process.argv.includes("--workflows")
+const observe = workflows || reads || memory || loop || process.argv.includes("--observer")
 const reference = "The dashboard server must bind to localhost."
 const revised = "The dashboard server must use a Unix socket."
 const task = "Build the dashboard server."
@@ -48,6 +49,7 @@ async function transport(input, init) {
   const request = new Request(input, init)
   assert.equal(request.url, "https://fixture.invalid/v1/chat/completions")
   const body = await request.json()
+  if (workflows) deliveries.push(body.messages.filter(m => m.role === "tool"))
   if (reads) {
     deliveries.push(body)
     if (scenario.change && calls.length === 1) {
@@ -75,14 +77,80 @@ async function transport(input, init) {
   const chunk = (delta, finish_reason, usage) => `data: ${JSON.stringify({
     ...base, object: "chat.completion.chunk", choices: [{ index: 0, delta, finish_reason }], usage,
   })}\n\n`
-  const useTool = (loop && calls.length <= 5) || (reads && calls.length <= scenario.count)
+  const action = workflows && scenario.actions[calls.length - 1]
+  const useTool = action || (loop && calls.length <= 5) || (reads && calls.length <= scenario.count)
   const path = reads ? "sample.txt" : calls.length === 1 ? "other.txt" : "missing-file.txt"
   const delta = useTool ? { role: "assistant", tool_calls: [{
     index: 0, id: `attempt-${calls.length}`, type: "function",
-    function: { name: "read", arguments: JSON.stringify({ path }) },
+    function: { name: action ? action[0] : "read", arguments: JSON.stringify(action ? action[1] : { path }) },
   }] } : message
   return new Response(chunk(delta, null) + chunk({}, useTool ? "tool_calls" : "stop", usage) + "data: [DONE]\n\n",
     { headers: { "Content-Type": "text/event-stream" } })
+}
+
+async function workflowTrials(client) {
+  let cumulative = 0
+  copyFileSync(fileURLToPath(new URL("../src/talloc/memory.py", import.meta.url)), join(directory, "memory.py"))
+  writeFileSync(join(directory, "test_limits.py"), `import pytest
+
+@pytest.mark.parametrize("limit", range(100))
+def test_limit(limit):
+    assert limit != 57, "invalid queue limit"
+`)
+  const read = (offset, limit) => ["read", { path: "memory.py", offset, limit }]
+  const run = command => ["shell", { command }]
+  for (scenario of [
+    { name: "navigation", actions: [read(1, 85), read(60, 115), read(135, 130), read(210, 100)] },
+    { name: "quiet", actions: [run("pytest -q test_limits.py"), ["read", { path: "test_limits.py" }],
+                              run("pytest -q 'test_limits.py::test_limit[57]'")] },
+    { name: "verbose", actions: [run("pytest -v test_limits.py"), ["read", { path: "test_limits.py" }],
+                                run("pytest -q 'test_limits.py::test_limit[57]'")] },
+  ]) {
+    calls.length = deliveries.length = 0
+    const { id: sessionID } = await client.sessions.create({ location: { directory }, model, title: scenario.name })
+    await client.sessions.prompt({ sessionID, text: "Investigate the implementation and report the issue." })
+    await client.experimental.session.wait({ sessionID })
+    assert.equal(calls.length, scenario.actions.length + 1)
+    const data = await client.experimental.session.export({ sessionID })
+    const results = deliveries.at(-1)
+    assert.equal(results.length, scenario.actions.length)
+    if (scenario.name === "navigation") {
+      assert(results.every(m => m.content.includes("Read file memory.py")))
+      await verifyProfile("File reads")
+    } else {
+      assert(results[0].content.includes("99 passed"), results[0].content.slice(-500))
+      assert(results[2].content.includes("invalid queue limit"))
+      await verifyProfile("Test output")
+    }
+    // Independently count actual model-facing tool text, with and without replay.
+    const units = batch => batch.reduce((sum, m) => sum + m.content.length, 0)
+    const probe = fileURLToPath(new URL("./session_profile.py", import.meta.url))
+    const report = JSON.parse(execFileSync("python3", [probe, "--fixture"], {
+      cwd: directory, input: JSON.stringify(data), env: { PATH: process.env.PATH, OPENCODE_SESSION_ID: sessionID },
+    }))
+    // The compatible provider inserts a newline between output and exit
+    // status. Compare only actual text parts, excluding that wire framing.
+    const lengths = new Map()
+    for (const m of data.messages.filter(m => m.type === "assistant")) {
+      for (const p of m.content.filter(p => p.type === "tool")) {
+        const parts = p.state.content.map(c => c.text)
+        assert.equal(results.find(r => r.tool_call_id === p.id).content, parts.join("\n"))
+        lengths.set(p.id, parts.join("").length)
+      }
+    }
+    const once = [...lengths.values()].reduce((a, b) => a + b, 0)
+    const withReplay = deliveries.flat().reduce((sum, m) => sum + lengths.get(m.tool_call_id), 0)
+    const estimated = Object.values(report.sources).reduce((sum, source) => sum + source.output, 0)
+    assert(Math.abs(estimated - once / 4) <= results.length / 2)
+    cumulative += withReplay
+    const measured = execFileSync("python3", ["-c", `import json, sqlite3
+rows = sqlite3.connect("talloc/usage.sqlite3").execute("SELECT counters FROM context_profiles")
+print(sum(c.get("read", 0) + c.get("test", 0) for c in (json.loads(row[0]) for row in rows)))`],
+      { cwd: directory, encoding: "utf8" })
+    assert.equal(Number(measured), cumulative)
+    console.log(JSON.stringify({ workflow: scenario.name, onceUnits: once,
+      replayedUnits: withReplay, wireUnits: units(deliveries.flat()), ...report }))
+  }
 }
 
 function fixture(lines, version) {
@@ -199,7 +267,7 @@ async function trial(client, automatic, persist) {
 
 try {
   if (observe) cli("init", "-y")
-  for (const persist of [true, false]) {
+  for (const persist of workflows ? [true] : [true, false]) {
     const client = await OpenCode.create({
       database: { path: ":memory:" }, events: { persist }, fetch: transport,
       models: { fetch: false }, fs: { filewatcher: false, fff: false },
@@ -207,6 +275,10 @@ try {
       instructions: { claude: false },
     })
     try {
+      if (workflows) {
+        await workflowTrials(client)
+        continue
+      }
       if (reads) {
         await readTrials(client, persist)
         continue

@@ -135,6 +135,7 @@ def summarize(data, session, root, count):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", type=Path, help="Pinned local GGUF tokenizer from benchmark.py")
+    parser.add_argument("--fixture", action="store_true", help="Read an isolated SDK fixture from stdin")
     args = parser.parse_args()
     session = os.environ["OPENCODE_SESSION_ID"]
     if not re.fullmatch(r"ses[a-zA-Z0-9_-]{1,128}", session):
@@ -152,9 +153,13 @@ def main():
     else:
         def count(text):
             return (len(text.encode("utf-16-le")) + 4) // 8
-    response = subprocess.run(["opencode", "api", "get", f"/api/experimental/session/{session}/export"],
-                              timeout=30, capture_output=True, check=True)
-    report = summarize(json.loads(response.stdout)["data"], session, Path.cwd().resolve(), count)
+    if args.fixture:
+        data = json.load(sys.stdin)
+    else:
+        response = subprocess.run(["opencode", "api", "get", f"/api/experimental/session/{session}/export"],
+                                  timeout=30, capture_output=True, check=True)
+        data = json.loads(response.stdout)["data"]
+    report = summarize(data, session, Path.cwd().resolve(), count)
     report["units"] = "Qwen token proxy" if args.model else "UTF-16 length / 4"
     print(json.dumps(report, indent=2))
 

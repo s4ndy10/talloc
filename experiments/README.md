@@ -75,6 +75,41 @@ whether shortening the output would cause extra calls. These figures are
 opportunities to test, not savings. Large outputs and test pass lines
 overlap other counts and must not be summed as separate sources.
 
+## Controlled workflow profiles
+
+From the checkout after `uv sync --locked` and `npm ci --prefix experiments`:
+
+```sh
+env -i PATH="$PWD/.venv/bin:$PATH" HOME="$(mktemp -d)" timeout 45 bun --no-install experiments/accounting.mjs --workflows
+```
+
+Three scripted OpenCode SDK sessions use actual file reads and pytest
+commands in a temporary directory. The transport scripts the actions; no
+model decides what to do. The harness checks the session export against
+outgoing tool content and compares the profiler's cumulative read and test
+counts to the text passed to the transport, excluding separator newlines.
+Totals below are **UTF-16 units**, not billed tokens. Counts can vary with
+source revisions, timing and paths.
+
+| Workflow | Tool text once | Including replay | With provider separators |
+|---|---:|---:|---:|
+| Navigate four overlapping ranges in `memory.py` | 22,133 | 53,601 | 53,601 |
+| Quiet pytest, inspect test, rerun failure | 1,613 | 3,317 | 3,321 |
+| Verbose pytest, inspect test, rerun failure | 9,795 | 27,863 | 27,867 |
+
+The navigation case yielded three candidate spans (~1,471 tokens after
+reference costs by the four-character heuristic). The verbose run had
+99 individual passing lines (~1,980 tokens before any replacement). The
+quiet run had none. These workloads deliberately exercise the patterns;
+they do not establish their frequency in normal development.
+
+Before trying a read rewrite, require the unchanged original span in the
+**current** model context, preserve line numbers, edits and truncation
+notices, and abstain on missing references. For pytest, distinguish process
+exit from tool completion: the shell tool completed normally with exit 1.
+Preserve the failing case, traceback, warnings, counts and exit status.
+Verify with paired tasks, including retries and retrieval of omitted detail.
+
 ## What counts as a material improvement?
 
 `material_gate` requires every baseline success to be preserved, a positive
