@@ -139,8 +139,10 @@ root and rejects moved, forked, compacted, child or incomplete histories.
 
 Run `uv run pytest -q` for the offline tests.
 
-See the [paired local token benchmark](experiments/README.md) for the
-evaluation method and reproduction instructions.
+See the [paired local token benchmark](experiments/README.md) and
+[repeated-read scale check](experiments/README.md#repeated-read-scale-check).
+The development target is at least 10% and 1,000 tokens saved per six-task
+suite, with no lost baseline successes.
 
 See [M0 evidence and acceptance checks](docs/opencode.md).
 The [controlled accounting experiment](docs/opencode.md#controlled-accounting-experiment--passed)

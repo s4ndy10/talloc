@@ -1,0 +1,151 @@
+{
+  "tokenizer_sha256": "cc324af070c2ecbfd324a30884d2f951a7ff756aba85cb811a6ec436933bb046",
+  "llama_cpp": "0.3.38",
+  "rows": [
+    {
+      "lines": 20,
+      "count": 3,
+      "repeats": 0,
+      "expanded": {
+        "full": 28295,
+        "fresh": 7884
+      },
+      "compact": {
+        "full": 28295,
+        "fresh": 7884
+      },
+      "saved": {
+        "full": 0,
+        "fresh": 0
+      }
+    },
+    {
+      "lines": 300,
+      "count": 1,
+      "repeats": 0,
+      "expanded": {
+        "full": 20689,
+        "fresh": 14419
+      },
+      "compact": {
+        "full": 20689,
+        "fresh": 14419
+      },
+      "saved": {
+        "full": 0,
+        "fresh": 0
+      }
+    },
+    {
+      "lines": 300,
+      "count": 2,
+      "change": true,
+      "repeats": 0,
+      "expanded": {
+        "full": 43252,
+        "fresh": 22568
+      },
+      "compact": {
+        "full": 43252,
+        "fresh": 22568
+      },
+      "saved": {
+        "full": 0,
+        "fresh": 0
+      }
+    },
+    {
+      "lines": 100,
+      "count": 3,
+      "repeats": 2,
+      "expanded": {
+        "full": 40361,
+        "fresh": 13917
+      },
+      "compact": {
+        "full": 32938,
+        "fresh": 8967
+      },
+      "saved": {
+        "full": 7423,
+        "fresh": 4950
+      },
+      "lookup": {
+        "expanded": [
+          {
+            "index": 13,
+            "passed": false,
+            "input": 6966,
+            "output": 2
+          },
+          {
+            "index": 52,
+            "passed": false,
+            "input": 6966,
+            "output": 3
+          },
+          {
+            "index": 91,
+            "passed": true,
+            "input": 6966,
+            "output": 4
+          }
+        ],
+        "body": [
+          {
+            "index": 13,
+            "passed": false,
+            "input": 2412,
+            "output": 2
+          },
+          {
+            "index": 52,
+            "passed": false,
+            "input": 2412,
+            "output": 3
+          },
+          {
+            "index": 91,
+            "passed": true,
+            "input": 2412,
+            "output": 4
+          }
+        ]
+      }
+    },
+    {
+      "lines": 300,
+      "count": 3,
+      "repeats": 2,
+      "expanded": {
+        "full": 73961,
+        "fresh": 30717
+      },
+      "compact": {
+        "full": 49738,
+        "fresh": 14567
+      },
+      "saved": {
+        "full": 24223,
+        "fresh": 16150
+      }
+    },
+    {
+      "lines": 800,
+      "count": 3,
+      "repeats": 2,
+      "expanded": {
+        "full": 157961,
+        "fresh": 72717
+      },
+      "compact": {
+        "full": 91738,
+        "fresh": 28567
+      },
+      "saved": {
+        "full": 66223,
+        "fresh": 44150
+      }
+    }
+  ]
+}

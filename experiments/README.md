@@ -52,6 +52,57 @@ different revisions.
   fixtures cannot establish subscription savings or performance on large
   repositories, multi-session agent work or RTK-assisted development.
 
+## What counts as a material improvement?
+
+`material_gate` requires every baseline success to be preserved, a positive
+baseline completion count, **at least 10% fewer total tokens and at least
+1,000 fewer tokens per six-task suite**, averaged across seeds. These are
+initial engineering targets, not a conversion to dollars or plan limits.
+The earlier 5% improvements below do not clear this bar. Neither a large
+single request reduction nor a favorable tokens-per-success ratio is enough.
+
+## Repeated-read scale check
+
+After the setup above, run `npm ci --prefix experiments` to install the
+pinned OpenCode SDK, then:
+
+```sh
+PATH="$work/eval/bin:$PATH" "$work/eval/bin/python" experiments/read_scale.py "$work/model.gguf" --verify
+```
+
+The SDK reads generated source files with a scripted model transport.
+For each outgoing request, the harness reconstructs the uncompressed
+comparison by restoring each reference from the first full read. It checks
+that the restored results are present in the unmodified session export with
+event persistence both on and off. The measurement uses the persistence-on
+run only. Input is tokenized as compact JSON `[tools,messages]` with the
+pinned Qwen tokenizer. `full` counts all requests; `fresh` excludes each
+request's longest exact token prefix shared with the immediately preceding
+request. These are input proxies, not a provider chat template, actual
+cache hits, billed tokens, or evidence of how often agents repeat reads.
+
+`--verify` additionally runs the local model on three isolated lookup
+questions after replaying the 100-line read history. It compares the exact
+integer answers with the fixture generator. These six real completions
+are separate from the scripted SDK input-volume check.
+
+[Results with the 90a93a2 plugin](read-scale-90a93a2.json), three reads
+of the same generated file across four model requests:
+
+| Lines | Full input reduction | Relative | New input reduction with prefix reuse |
+|---:|---:|---:|---:|
+| 20 | 0 | 0% | 0 |
+| 100 | 7,423 | 18.4% | 4,950 |
+| 300 | 24,223 | 32.8% | 16,150 |
+| 800 | 66,223 | 41.9% | 44,150 |
+
+A single 300-line read and a changed second read both produced zero
+reduction. For the local lookup check, expanded vs compact input plus
+output totaled 20,907 vs 7,245 tokens. Both answered only the last
+question correctly (1/3). The low accuracy limits this to an initial
+context-retention check. It cannot establish equivalent coding outcomes
+or pass the separate six-task material improvement test.
+
 ## Intervention policy results
 
 The primary check is now **lower total tokens without losing any successful
