@@ -27,7 +27,9 @@ curl -fL 'https://huggingface.co/Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF/resolve/f
 Reinstall the checkout in the evaluation environment after changes. The
 runner checks the model SHA-256. Each task starts with a fresh target and
 conversation. Three paired seeds (42–44) alternate arm order, with temperature
-0.2, a six-call cap and 48 generated tokens per call. Model sampling and
+0.2, a six-call cap and 48 generated tokens per call. Both arms use the same
+command grammar for `READ path` or `SET scalar`; it supplies no answers.
+Model sampling and
 timings can vary by machine. Never mix trials from different revisions.
 
 ## Interpretation

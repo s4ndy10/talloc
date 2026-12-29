@@ -12,11 +12,16 @@ import time
 from pathlib import Path
 
 MODEL = "cc324af070c2ecbfd324a30884d2f951a7ff756aba85cb811a6ec436933bb046"
-SYSTEM = """You edit one JSON configuration value. Respond with exactly one command per line.
-READ filename    to inspect a file if you need information
-SET json_value   to replace the given key with a JSON scalar and finish
-Example commands: READ README.md or SET 42 or SET "blue"
-Use documented project values. Never guess an unknown value. Do not include explanations."""
+SYSTEM = """You edit one JSON configuration value. Output a single command.
+When the requested value is not in context, READ the specified file first.
+When the value is known, SET just the new value. Never guess.
+Example: Use the quota in notes.md -> READ notes.md
+Example: Quota is 23 -> SET 23
+Example: Change the color to red -> SET "red" """
+GRAMMAR = r'''
+root ::= "READ " [a-zA-Z0-9._/-]+ | "SET " scalar
+scalar ::= "-"? [0-9]+ | "\"" [^"\\\n]* "\"" | "true" | "false" | "null"
+'''
 FILES = {
     "README.md": """Worker configuration
 The dashboard server must listen on port 8731.
@@ -42,7 +47,7 @@ TASKS = {
 }
 
 
-def trial(model, root, task, seed, enabled):
+def trial(model, grammar, root, task, seed, enabled):
     request, key, initial, expected = TASKS[task]
     target = root / "settings.json"
     original = {"unchanged": True}
@@ -80,7 +85,7 @@ def trial(model, root, task, seed, enabled):
                 row["hint_tokens"] += len(tokens) - len(encode(model, history))
             model.reset()
             result = model.create_completion(tokens, seed=seed + step, temperature=0.2, max_tokens=48,
-                                             stop=["\n", "<|im_end|>"])
+                                             grammar=grammar, stop=["\n", "<|im_end|>"])
             usage = result["usage"]
             assert usage["prompt_tokens"] == len(tokens)
             row["input"] += len(tokens)
@@ -174,6 +179,7 @@ def main():
             parser.error("Expected pinned Qwen2.5-Coder-1.5B-Instruct Q4_K_M")
     model = llama_cpp.Llama(model_path=str(args.model), n_ctx=2048, n_threads=4,
                             n_threads_batch=4, n_gpu_layers=0, verbose=False)
+    grammar = llama_cpp.LlamaGrammar.from_string(GRAMMAR, verbose=False)
     rows = []
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp) / "project"
@@ -191,7 +197,7 @@ def main():
             for i, task in enumerate(TASKS):
                 first = bool((repeat + i) % 2)
                 for enabled in (first, not first):
-                    row = trial(model, root, task, 42 + repeat, enabled)
+                    row = trial(model, grammar, root, task, 42 + repeat, enabled)
                     rows.append(row)
                     print(task, row["arm"], row["tokens"], row["passed"], file=sys.stderr)
     print(json.dumps(dict(model_sha256=MODEL, llama_cpp=llama_cpp.__version__, setup_ms=setup_ms,
