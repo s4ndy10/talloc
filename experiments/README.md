@@ -29,8 +29,8 @@ runner checks the model SHA-256. Each task starts with a fresh target and
 conversation. Three paired seeds (42–44) alternate arm order, with temperature
 0.2, a six-call cap and 48 generated tokens per call. Both arms use the same
 command grammar for `READ path` or `SET scalar`; it supplies no answers.
-Model sampling and
-timings can vary by machine. Never mix trials from different revisions.
+Model sampling and timings can vary by machine. Never mix trials from
+different revisions.
 
 ## Interpretation
 
@@ -51,3 +51,48 @@ timings can vary by machine. Never mix trials from different revisions.
   direct override. A missing file does not guarantee a retry loop. These small
   fixtures cannot establish subscription savings or performance on large
   repositories, multi-session agent work or RTK-assisted development.
+
+## First results
+
+**No net token reduction.** At revision `c5cde34`, both arms consumed
+4,329 tokens across 18 attempts. The agent with talloc completed one more
+distinct task, repeated across all three seeds. The other four tasks
+failed in both arms. This does not meet the positive savings gate.
+
+| Metric | Baseline | With talloc |
+|---|---:|---:|
+| Accepted edits | 3/18 | 6/18 |
+| Input | 4,206 | 4,221 |
+| Output | 123 | 108 |
+| Total tokens per accepted edit, failures included | 1,443 | 721.5 |
+| Model requests | 27 | 24 |
+| File reads / failed reads / retries | 9 / 3 / 0 | 6 / 3 / 0 |
+| Peak input tokens | 203 | 188 |
+| Total wall time | 47.041 s | 47.270 s |
+
+The 15 hints contributed 624 input tokens, already counted. Hook and bridge
+time totaled 1.060 s inside the talloc arm; initialization took another
+117 ms. Each seed produced identical suite totals (1,443 each, SD 0).
+The lower tokens per accepted edit reflects the additional successes,
+not a reduction in overall usage. No repeated-error advisory fired.
+
+| Task, per seed | Baseline tokens | With talloc | Correct |
+|---|---:|---:|---|
+| Dashboard port fix | 143 | 188 | Neither |
+| Invoice delimiter | 345 | 178 | Talloc only |
+| Queue handoff | 151 | 192 | Neither |
+| Conflicting retry limits | 148 | 187 | Neither |
+| Missing file fallback | 504 | 504 | Both |
+| Explicit port override | 152 | 194 | Neither |
+
+The invoice task avoided a second request, saving 167 tokens per seed.
+Four other tasks added exactly 167 combined. In particular the legacy
+retry limit and the default port were poor matches for the user's intent.
+Both controls failed even without hints, so the failures cannot be attributed
+to talloc. Prioritize abstaining on conflicting evidence and explicit
+overrides, then validate on **new** tasks with stronger baseline accuracy.
+
+[Raw paired results](results-c5cde34.json) · [Earlier pilot](pilot-9a44599.json).
+The pilot at `9a44599` used unconstrained commands and a different system
+prompt. Both arms failed every edit, often due to invalid command syntax
+(3,056 baseline vs 3,722 with talloc). It is reported separately, not pooled.

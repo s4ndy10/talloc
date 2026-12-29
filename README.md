@@ -81,7 +81,8 @@ Generic requests and tied file matches are skipped. Direct questions like
 “What's our tech stack?” can receive a short list of rechecked labels.
 For a package manager question, conflicting lockfile signals suppress the hint.
 Retrieval runs locally without a model call. Included text consumes input
-tokens; net savings have not been measured.
+tokens. A [small local benchmark](experiments/README.md#first-results)
+found no overall token reduction. Real-world savings remain unverified.
 
 **Memory updates as you work.** Before a supported prompt, talloc checks the
 approved documents and reindexes changed text. A new project can start empty:
