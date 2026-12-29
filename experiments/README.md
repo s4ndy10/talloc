@@ -1,0 +1,51 @@
+# Local token benchmark
+
+`benchmark.py` runs real local inference against synthetic JSON configuration
+edits. It compares the same small tool-using agent alone and with the installed
+talloc memory plugin. This is **not** the full OpenCode runtime. The Bun bridge
+supplies prompt/context events to the actual plugin; the agent can only read
+fixture files or replace one JSON scalar. Model output is never executed.
+The separate `accounting.mjs` experiment exercises OpenCode with synthetic
+usage counters, which must not be used to estimate savings.
+
+## Reproduce
+
+From the repository root on Linux x86-64 with Bun, uv and curl, use an
+isolated environment. The pinned Qwen2.5-Coder-1.5B-Instruct Q4_K_M model
+is approximately 1.12 GB. No API key, project data or session history is used.
+
+```sh
+work=$(mktemp -d)
+uv venv "$work/eval" --python 3.12
+uv pip install --python "$work/eval/bin/python" --only-binary llama-cpp-python \
+  --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu \
+  llama-cpp-python==0.3.38 .
+curl -fL 'https://huggingface.co/Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF/resolve/f86cb2c1fa58255f8052cc32aeede1b7482d4361/qwen2.5-coder-1.5b-instruct-q4_k_m.gguf' -o "$work/model.gguf"
+"$work/eval/bin/python" experiments/benchmark.py "$work/model.gguf" > "$work/report.json"
+```
+
+Reinstall the checkout in the evaluation environment after changes. The
+runner checks the model SHA-256. Each task starts with a fresh target and
+conversation. Three paired seeds (42–44) alternate arm order, with temperature
+0.2, a six-call cap and 48 generated tokens per call. Model sampling and
+timings can vary by machine. Never mix trials from different revisions.
+
+## Interpretation
+
+- Compare **all** input and completion tokens across calls, including repeated
+  context, tool feedback, hints and unsuccessful attempts. Hint tokens are the
+  difference in tokenized prompt length with and without the hint, already
+  included in input. No discount for cached tokens or adjustment for price.
+- `per_success` divides total consumption by correct edits. The independent
+  check compares the entire resulting object and the replaced value's type.
+  Count paired regressions even when recoveries offset them. A lower token
+  total accompanied by worse correctness is not an optimization win.
+- `suite_sd` is population standard deviation of six-task token totals across
+  seeds. `peak_input` is the largest request. `retries` counts repeated reads
+  of the same path. `ms` includes hook time and bridge startup/teardown, but
+  excludes one-time initialization (`setup_ms`) and model loading.
+- The tasks cover a documented fix, adding a setting, a handoff from a written
+  decision, conflicting documentation, a missing file with fallback and a
+  direct override. A missing file does not guarantee a retry loop. These small
+  fixtures cannot establish subscription savings or performance on large
+  repositories, multi-session agent work or RTK-assisted development.

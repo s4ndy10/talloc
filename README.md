@@ -123,6 +123,9 @@ root and rejects moved, forked, compacted, child or incomplete histories.
 
 Run `uv run pytest -q` for the offline tests.
 
+See the [paired local token benchmark](experiments/README.md) for the
+evaluation method and reproduction instructions.
+
 See [M0 evidence and acceptance checks](docs/opencode.md).
 The [controlled accounting experiment](docs/opencode.md#controlled-accounting-experiment--passed)
 tests automatic titles with event persistence on and off.
