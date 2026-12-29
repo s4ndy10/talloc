@@ -1,40 +1,36 @@
 # talloc
 
-Build more. Consume less.
-
-A local-first companion for getting more development work out of a coding plan.
-The goal is to reduce project cost and token use while preserving the requested
-result. The CLI measures usage and can supply relevant project notes automatically.
-See the [technical design](DESIGN.md) for the proposed workflow and milestones.
-
-**Local CLI alpha.** Requires Python 3.11+. Tested with OpenCode v2.4.4
-on Linux. No model API key needed.
-
-Track progress and release criteria in the [1.0 checklist](RELEASE.md).
-
-OpenCode is the first supported harness. Each adapter handles its own
-session detection and export format; `status` reports usage by harness.
-Other agents need verified adapters before automatic integration is possible.
+talloc helps OpenCode use fewer tokens by reusing project information and
+avoiding repeated copies of large files. Keep writing prompts as usual.
 
 ## Quick start
 
-Install once from this checkout with [uv](https://docs.astral.sh/uv/): `uv tool install .`.
+**Alpha:** Python 3.11+ and [uv](https://docs.astral.sh/uv/). Tested with
+OpenCode v2.4.4 on Linux. No extra model API key needed.
+
+Install once from the talloc checkout: `uv tool install .`
+
 In your project directory, run:
 
 ```sh
 talloc init
 ```
 
-Review the preview and press Enter. Continue prompting OpenCode as usual.
-Talloc scans the project, builds local memory and sets up background tracking.
-Use `talloc status` for analytics or `talloc disable` to remove the plugins.
-If OpenCode isn't detected, setup builds local memory only.
+Review the preview and press Enter. When you see **Ready**, open OpenCode
+and start working. If OpenCode was already running, use `/reload` if needed.
+If setup reports **Local memory only**, make sure `opencode` is on your
+PATH and run `talloc init` again.
+
+That's all for setup. `talloc status` shows usage and `talloc disable`
+removes the plugins. Both are optional.
+
+## How it works
 
 ### Project discovery
 
 Discovery starts at the nearest Git worktree root, or the current directory
 outside Git. Empty projects are supported. Discovery indexes relative
-paths without reading source code. `init` and `status` show detected technologies
+paths without reading source code. `status` shows detected technologies
 across the worktree, including nested packages and development tools. These are
 signals, not proof of the runtime or preferred package manager.
 
@@ -151,6 +147,8 @@ discarded. The first adapter requires sessions started at the registered
 root and rejects moved, forked, compacted, child or incomplete histories.
 
 ### Development
+
+See the [technical design](DESIGN.md) and [1.0 checklist](RELEASE.md).
 
 Run `uv run pytest -q` for the offline tests.
 

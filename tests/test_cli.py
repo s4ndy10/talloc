@@ -23,7 +23,7 @@ def test_observer_install_and_disable(tmp_path, monkeypatch):
     install = ["init", "-y"]
     assert runner.invoke(app, install).exit_code == 0
     original = plugin.read_bytes()
-    assert "Already registered" in runner.invoke(app, install).output
+    assert runner.invoke(app, install).exit_code == 0
     assert plugin.read_bytes() == original
     plugin.write_text("user changes")
     for args in (install, ["disable"]):
@@ -51,7 +51,7 @@ def test_one_command_setup(tmp_path, monkeypatch):
     assert setup.exit_code == 0, setup.output
     assert "AGENTS.md" in setup.output and "README.md" in setup.output
     assert "private.txt" not in setup.output
-    assert "2 document passages" in setup.output
+    assert "Ready. Use OpenCode as usual." in setup.output
     assert (tmp_path / ".opencode/plugins/talloc.js").exists()
     assert (tmp_path / ".opencode/plugins/talloc-memory.js").exists()
     assert "talloc sync" not in runner.invoke(app, ["status"]).output
@@ -130,7 +130,7 @@ def test_registration(tmp_path, monkeypatch):
     assert runner.invoke(app, ["init", "-y"]).exit_code == 0
     assert storage.database_path().stat().st_mode & 0o777 == 0o600
     monkeypatch.chdir(root / "src")
-    assert "Already registered" in runner.invoke(app, ["init", "-y"]).output
+    assert runner.invoke(app, ["init", "-y"]).exit_code == 0
     assert "unknown" in runner.invoke(app, ["status"]).output
     other = tmp_path / "worktree"
     other.mkdir()

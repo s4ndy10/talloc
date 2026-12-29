@@ -21,7 +21,8 @@ def test_stack_lifecycle(tmp_path, monkeypatch):
     (web / "index.tsx").touch()
     runner = CliRunner()
     result = runner.invoke(app, ["init", "-y"])
-    assert "Detected stack: FastAPI, Python, React, TypeScript" in result.output
+    assert result.exit_code == 0, result.output
+    assert "Detected stack: FastAPI, Python, React, TypeScript" in runner.invoke(app, ["status"]).output
     assert "React" in memory.retrieve(root, "What's our tech stack?")
     assert not memory.retrieve(root, "Explain the current project files")
     assert not memory.retrieve(root, "Fix the stack trace")

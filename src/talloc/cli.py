@@ -103,33 +103,32 @@ def init(yes: bool = typer.Option(False, "--yes", "-y", help="Confirm listed act
         if auto_sync:
             integration.check(root, False)
             integration.check(root, True)
-    console.print("Local memory: file paths" + (", " + ", ".join(documents) if documents else " only"))
-    console.print("Detect stack from filenames and Python/JS dependency manifests.")
+    console.print("Local memory: file paths and technologies from dependency files.")
+    if documents:
+        console.print("Documents: " + ", ".join(documents))
     if auto_sync:
-        console.print("OpenCode: install usage tracking and memory in .opencode/plugins/.")
-        console.print("Profile context locally using numeric counts, without saving tool output.")
-        console.print("Suggest a different approach after three identical tool errors.")
-        console.print("Replace large exact repeat reads with references in model context.")
-        console.print("Auto-refresh paths and selected documents, including future root README.md, "
-                      "DESIGN.md, AGENTS.md, CLAUDE.md, ARCHITECTURE.md and CONTRIBUTING.md.")
-        console.print("Active sessions include earlier turns. Relevant paths or excerpts may reach your model.")
+        console.print("Install local OpenCode plugins to reduce repeated context and track usage "
+                      "(including earlier turns in active sessions).")
+        console.print("Memory updates automatically, including new root README.md, DESIGN.md, "
+                      "AGENTS.md, CLAUDE.md, ARCHITECTURE.md and CONTRIBUTING.md.")
+        console.print("Your model may receive relevant paths and excerpts.")
     else:
         console.print("Local memory only. No monitoring plugin will be installed.")
     if not yes:
         typer.confirm("Set up talloc?", default=True, abort=True)
     skipped = []
     with local_errors():
-        created = storage.register(root)
-        count = memory.index(root, documents, paths=paths, skipped=skipped)
-        show_stack(root)
+        storage.register(root)
+        memory.index(root, documents, paths=paths, skipped=skipped)
         if auto_sync:
             integration.configure(root, enable=True)
             integration.configure(root, enable=True, memory=True)
     if skipped:
         console.print("Skipped unsafe, unreadable or unsupported documents: " + ", ".join(skipped))
-    console.print(f"{'Registered' if created else 'Already registered'}. Memory ready: {count} document passages.")
     if auto_sync:
-        console.print("Background monitoring configured. Continue working in OpenCode as usual.")
+        console.print("Ready. Use OpenCode as usual.")
+    else:
+        console.print("Local memory ready. To connect OpenCode, run talloc init with OpenCode on PATH.")
 
 
 @app.command()
