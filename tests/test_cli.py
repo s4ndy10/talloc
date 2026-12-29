@@ -13,18 +13,18 @@ runner = CliRunner()
 
 
 def test_observer_install_and_disable(tmp_path, monkeypatch):
+    monkeypatch.setattr("shutil.which", lambda _: "/bin/opencode")
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
     monkeypatch.chdir(tmp_path)
     plugin = tmp_path / ".opencode/plugins/talloc.js"
     plugin.parent.mkdir(parents=True)
     sibling = plugin.with_name("other.js")
     sibling.write_text("untouched")
-    assert runner.invoke(app, ["init", "-y"]).exit_code == 0
-    assert not plugin.exists()
-    install = ["init", "-y", "--auto-sync"]
+    install = ["init", "-y"]
     assert runner.invoke(app, install).exit_code == 0
     original = plugin.read_bytes()
-    assert "already installed" in runner.invoke(app, install).output
+    assert "Already registered" in runner.invoke(app, install).output
+    assert plugin.read_bytes() == original
     plugin.write_text("user changes")
     for args in (install, ["disable"]):
         assert runner.invoke(app, args).exit_code == 1
@@ -34,6 +34,37 @@ def test_observer_install_and_disable(tmp_path, monkeypatch):
     assert not plugin.exists()
     assert sibling.read_text() == "untouched"
     assert runner.invoke(app, ["status"]).exit_code == 0
+
+
+def test_one_command_setup(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    monkeypatch.setattr("shutil.which", lambda _: "/bin/opencode")
+    (tmp_path / "README.md").write_text("Use a single database connection pool.")
+    (tmp_path / "AGENTS.md").write_text("Exercise all test fixtures.")
+    (tmp_path / "private.txt").write_text("Use staging credentials for smoke tests.")
+    declined = runner.invoke(app, ["init"], input="n\n")
+    assert declined.exit_code != 0
+    assert not (tmp_path / ".opencode").exists()
+    assert not storage.database_path().exists()
+    setup = runner.invoke(app, ["init"], input="\n")
+    assert setup.exit_code == 0, setup.output
+    assert "AGENTS.md" in setup.output and "README.md" in setup.output
+    assert "private.txt" not in setup.output
+    assert "2 document passages" in setup.output
+    assert (tmp_path / ".opencode/plugins/talloc.js").exists()
+    assert (tmp_path / ".opencode/plugins/talloc-memory.js").exists()
+    assert "talloc sync" not in runner.invoke(app, ["status"]).output
+
+
+def test_init_without_supported_agent(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    monkeypatch.setattr("shutil.which", lambda _: None)
+    result = runner.invoke(app, ["init"], input="y\n")
+    assert result.exit_code == 0
+    assert "Local memory only" in result.output
+    assert not (tmp_path / ".opencode").exists()
 
 
 def test_observer_rejects_linked_directory(tmp_path, monkeypatch):

@@ -25,13 +25,13 @@ def project_root() -> Path:
 
 @app.callback(invoke_without_command=True)
 def main(version_flag: bool = typer.Option(False, "--version", is_eager=True)):
-    """Measure coding-agent token usage locally."""
+    """Run talloc init once, then work in your coding agent as usual."""
     if version_flag:
         console.print(f"talloc {version('talloc-ai')}")
         raise typer.Exit()
 
 
-@app.command()
+@app.command(hidden=True)
 def doctor():
     """Check local prerequisites without reading any sessions."""
     console.print(f"Project: {project_root()}")
@@ -77,7 +77,7 @@ def preview(root: Path, files: bool = False) -> scanner.Scan:
     return result
 
 
-@app.command()
+@app.command(hidden=True)
 def scan(files: bool = typer.Option(False, "--files", help="List included project-relative paths.")):
     """Preview discovery without registering, indexing or writing files."""
     root = project_root()
@@ -89,36 +89,40 @@ def scan(files: bool = typer.Option(False, "--files", help="List included projec
 
 @app.command()
 def init(yes: bool = typer.Option(False, "--yes", "-y", help="Confirm listed actions."),
-         notes: list[str] = typer.Option([], "--memory", help="Approve a Markdown file for automatic context. Repeat for each source."),
-         auto_sync: bool | None = typer.Option(None, "--auto-sync/--no-auto-sync",
-                                              help="Install the OpenCode usage observer.")):
-    """Register the current worktree locally."""
+         notes: list[str] = typer.Option([], "--memory", help="Add a project document (.md, .txt, .rst). Repeat to add more."),
+         auto_sync: bool | None = typer.Option(None, "--auto-sync/--no-auto-sync", hidden=True)):
+    """Build local project memory and enable background monitoring."""
     root = project_root()
-    console.print(f"Project: {root}\nStorage: {storage.database_path()}")
-    preview(root)
-    if notes:
-        console.print(f"Memory plugin: {integration.plugin_path(root, True)}")
-        console.print("Replace the local memory index with: " + ", ".join(notes))
-        console.print("Relevant excerpts may be sent to your configured OpenCode model with your prompt.")
-        if auto_sync is None:
-            auto_sync = True
-    if auto_sync or (auto_sync is None and not yes and shutil.which("opencode")):
-        console.print(f"OpenCode plugin: {integration.plugin_path(root)}")
-        console.print("Automatically sync local usage for active project sessions, including earlier turns.")
-        if auto_sync is None:
-            auto_sync = typer.confirm("Install this observer?", default=True)
+    console.print(f"Project: {root}")
+    result = preview(root)
+    paths = {item.path for item in result.files}
+    if auto_sync is None:
+        auto_sync = bool(shutil.which("opencode"))
+    with local_errors():
+        documents = memory.sources(root, paths, notes)
+        if auto_sync:
+            integration.check(root, False)
+            integration.check(root, True)
+    console.print("Local memory: file paths" + (", " + ", ".join(documents) if documents else " only"))
+    if auto_sync:
+        console.print("OpenCode: install usage tracking and memory in .opencode/plugins/.")
+        console.print("Active sessions include earlier turns. Relevant paths or excerpts may reach your model.")
+    else:
+        console.print("Local memory only. No monitoring plugin will be installed.")
     if not yes:
-        typer.confirm("Register and install?" if auto_sync or notes else "Register this project?", abort=True)
+        typer.confirm("Set up talloc?", default=True, abort=True)
+    skipped = []
     with local_errors():
         created = storage.register(root)
-        if notes:
-            count = memory.index(root, notes)
-            console.print(f"Indexed {count} passages.")
-            console.print(integration.configure(root, enable=True, memory=True))
+        count = memory.index(root, documents, paths=paths, skipped=skipped)
         if auto_sync:
-            console.print(integration.configure(root, enable=True))
-    console.print("Registered." if created else "Already registered.")
-    console.print("Next: talloc status" if auto_sync else "Next: talloc sync --session <session-id>")
+            integration.configure(root, enable=True)
+            integration.configure(root, enable=True, memory=True)
+    if skipped:
+        console.print("Skipped unsafe, unreadable or unsupported documents: " + ", ".join(skipped))
+    console.print(f"{'Registered' if created else 'Already registered'}. Memory ready: {count} document passages.")
+    if auto_sync:
+        console.print("Background monitoring configured. Continue working in OpenCode as usual.")
 
 
 @app.command()
@@ -132,7 +136,7 @@ def disable(forget_memory: bool = typer.Option(False, "--forget-memory", help="C
             console.print("Cleared indexed project memory.")
 
 
-@app.command()
+@app.command(hidden=True)
 def sync(session: str = typer.Option("", "--session", "-s", help="Defaults to the active session."),
          agent: str = typer.Option("", "--agent", help="Override harness detection.")):
     """Import counters for one session. Discard transcript content."""
@@ -159,7 +163,7 @@ def status():
         summaries = storage.summaries(root)
     console.print(f"Project: {root}")
     if not summaries:
-        console.print("No sessions imported. Token usage is unknown. Run 'talloc sync'.")
+        console.print("No sessions recorded yet. Token usage is unknown.")
         return
     for agent, (sessions, messages) in summaries.items():
         show_usage(agent, sessions, messages)

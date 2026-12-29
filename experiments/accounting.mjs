@@ -107,10 +107,8 @@ async function trial(client, automatic, persist) {
 }
 
 try {
-  if (memory) {
-    writeFileSync(join(directory, "DESIGN.md"), reference)
-    cli("init", "--memory", "DESIGN.md", "-y")
-  } else if (observe) cli("init", "--auto-sync", "-y")
+  if (memory) writeFileSync(join(directory, "DESIGN.md"), reference)
+  if (observe) cli("init", "-y")
   for (const persist of [true, false]) {
     const client = await OpenCode.create({
       database: { path: ":memory:" }, events: { persist }, fetch: transport,

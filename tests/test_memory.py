@@ -86,15 +86,19 @@ def test_unsafe_notes_rejected_before_storage(project):
         assert not db.execute("SELECT 1 FROM sqlite_master WHERE name='memory_items'").fetchone()
 
 
-def test_memory_is_opt_in_and_removable(project, monkeypatch):
+def test_custom_memory_is_additive_and_removable(project, monkeypatch):
     runner = CliRunner()
+    monkeypatch.setattr("shutil.which", lambda _: "/bin/opencode")
     monkeypatch.chdir(project)
     (project / "README.md").write_text("Bind the dashboard server to localhost.")
+    (project / "extra.txt").write_text("Billing retries use exponential backoff.")
     plugin = project / ".opencode/plugins/talloc-memory.js"
-    assert runner.invoke(app, ["init", "--auto-sync", "-y"]).exit_code == 0
-    assert not plugin.exists()
-    assert runner.invoke(app, ["init", "--memory", "README.md", "-y"]).exit_code == 0
+    assert runner.invoke(app, ["init", "-y"]).exit_code == 0
     assert plugin.exists()
+    assert not memory.retrieve(project, "billing retries")
+    assert runner.invoke(app, ["init", "--memory", "extra.txt", "-y"]).exit_code == 0
+    assert runner.invoke(app, ["init", "-y"]).exit_code == 0
+    assert "exponential" in memory.retrieve(project, "billing retries")
     assert memory.retrieve(project, "dashboard server")
     assert runner.invoke(app, ["disable", "--forget-memory"]).exit_code == 0
     assert not plugin.exists()

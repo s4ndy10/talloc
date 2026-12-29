@@ -18,21 +18,26 @@ def render(root: Path, memory: bool = False) -> bytes:
     return template.replace("TALLOC_SETTINGS", json.dumps(settings)).encode()
 
 
-def configure(root: Path, *, enable: bool, memory: bool = False) -> str:
+def check(root: Path, memory: bool) -> None:
     path = plugin_path(root, memory)
-    label = "OpenCode memory" if memory else "OpenCode observer"
     if any(p.is_symlink() for p in (path, path.parent, path.parent.parent)):
         raise ValueError("Refusing to follow a symlink in the OpenCode plugin path.")
-    content = render(root, memory)
+    if path.exists() and (not path.is_file() or path.read_bytes() != render(root, memory)):
+        raise ValueError("Different plugin found. Left it untouched: " + str(path))
+
+
+def configure(root: Path, *, enable: bool, memory: bool = False) -> str:
+    check(root, memory)
+    path = plugin_path(root, memory)
+    label = "OpenCode memory" if memory else "OpenCode observer"
     if path.exists():
-        if not path.is_file() or path.read_bytes() != content:
-            raise ValueError("Different plugin found. Left it untouched: " + str(path))
         if enable:
             return f"{label} already installed."
         path.unlink()
         return f"{label} removed. Stored data retained."
     if not enable:
         return f"{label} not installed."
+    content = render(root, memory)
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("xb") as plugin:
         plugin.write(content)

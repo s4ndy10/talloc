@@ -16,25 +16,23 @@ Other agents need verified adapters before automatic integration is possible.
 
 ## Quick start
 
-From this checkout with [uv](https://docs.astral.sh/uv/):
+Install once from this checkout with [uv](https://docs.astral.sh/uv/): `uv tool install .`.
+In your project directory, run:
 
 ```sh
-uv sync --locked
-uv run talloc doctor
-uv run talloc scan --files  # optional preview
-uv run talloc init
-# Work in OpenCode as usual, then:
-uv run talloc status
+talloc init
 ```
+
+Review the preview and press Enter. Continue prompting OpenCode as usual.
+Talloc scans the project, builds local memory and sets up background tracking.
+Use `talloc status` for analytics or `talloc disable` to remove the plugins.
+If OpenCode isn't detected, setup builds local memory only.
 
 ### Project discovery
 
-`init` automatically previews file and directory counts. `talloc scan`
-works before registration; add `--files` to list included relative paths.
 Discovery starts at the nearest Git worktree root, or the current directory
-outside Git. Empty projects are supported. The scanner reads filesystem
-metadata and ignore rules only. It does not store the inventory, index
-source code, contact a model or install plugins.
+outside Git. Empty projects are supported. Discovery indexes relative
+paths without reading source code. Only selected documents are read for text.
 
 - Nested `.gitignore` files apply relative to their directory, even without
   Git installed. Rules apply to tracked paths too. Git's global excludes
@@ -45,60 +43,53 @@ source code, contact a model or install plugins.
 - Discovery skips symlinks, nested repositories, special files, common
   dependency and build directories, and likely secrets such as `.env`
   and private keys. Filename filtering cannot identify every secret.
-  Explicit `--memory` approvals are separate from discovery.
+  Custom documents must also pass discovery.
 - A pruned directory counts as one skipped entry. A scan stops at 100,000
   examined entries or 64 directory levels. Unreadable, invalid or oversized
-  (over 128 KiB) rule files exclude their subtree. `scan` reports incomplete
-  results with exit code 1; `init` can still register the project.
+  (over 128 KiB) rule files exclude their subtree. `init` reports partial scans.
 
 ### OpenCode setup
 
-Accept the OpenCode observer during `init` for automatic usage tracking.
-Already registered? Run `uv run talloc init --auto-sync`. The generated
-`.opencode/plugins/talloc.js` contains machine-specific paths; keep it local.
+Keep the generated `.opencode/plugins/talloc.js` and `talloc-memory.js`
+out of Git. They contain machine-specific paths.
 OpenCode loads project plugins automatically; use `/reload` if needed.
 `uv run talloc disable` removes the unmodified plugins and keeps your data.
 
-### Optional project memory
+### Project memory
 
-From the project root, approve one or more reviewed Markdown files:
+Setup includes eligible root-level README.md, DESIGN.md, AGENTS.md, CLAUDE.md,
+ARCHITECTURE.md and CONTRIBUTING.md. To add custom documents:
 
 ```sh
-uv run talloc init --memory DESIGN.md --memory README.md
+talloc init --memory docs/decisions.md
 ```
 
-This replaces the project's local SQLite FTS5 index and installs a separate
-`.opencode/plugins/talloc-memory.js` alongside the observer. Keep both generated
-plugins out of Git. Only approve documents suitable for sharing with your
-OpenCode model. Credential detection is best effort. Files must be inside
-the project, at most 512 KiB each, and not symlinks.
+Repeat `--memory` for additional `.md`, `.txt` or `.rst` files. Review the
+preview: relevant paths or excerpts can reach your configured coding model.
+Credential detection is best effort. Documents must be UTF-8 and at most 512 KiB.
 
 Prompt OpenCode normally. On a keyword match, talloc can include one quoted
-reference with its file and line number (up to 640 UTF-8 bytes plus framing).
+reference or matching file path (up to 640 UTF-8 bytes plus framing).
 Retrieval runs locally without a model call. Included text consumes input
 tokens; net savings have not been measured. Changed sources are skipped until
-you rerun `init --memory` with the complete source list. `disable --forget-memory`
+you rerun `init`, which refreshes the map and retains eligible previously
+indexed custom sources. `disable --forget-memory`
 removes both plugins and clears the project's indexed passages.
 
-For manual imports, run `uv run talloc sync --session <session-id>` or
-`uv run talloc sync` inside a shell with `OPENCODE_SESSION_ID`.
-For other projects, install from this checkout with `uv tool install .`,
-then run `talloc` in the target repository.
+### Tracking and storage
 
-`init` asks before registering the Git worktree root (current directory outside
-Git). `sync` reads one full export in memory and adds only new message records.
 The observer refreshes active sessions, including earlier turns, without
-scanning unrelated sessions. `init -y` alone registers only; add `--auto-sync`
-to explicitly request installation. `status` reads SQLite offline.
+scanning unrelated sessions. `status` reads SQLite offline.
 Session totals already include any unattributed usage. The observer does
 not edit prompts or make model calls.
 
 The database at `$XDG_DATA_HOME/talloc/usage.sqlite3` (default
 `~/.local/share/talloc/usage.sqlite3`) stores project roots, registration
-timestamps, hashed identifiers and numeric counters. Raw transcripts are
+timestamps, project memory, hashed identifiers and numeric counters. Raw transcripts are
 discarded. The first adapter requires sessions started at the registered
 root and rejects moved, forked, compacted, child or incomplete histories.
-If sync fails during an active turn, retry after the response finishes.
+
+### Development
 
 Run `uv run pytest -q` for the offline tests.
 

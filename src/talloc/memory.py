@@ -34,7 +34,7 @@ def sources(root: Path, paths: set[str], extra: list[str]) -> list[str]:
     for name in extra:
         name = Path(name).as_posix()
         if name not in paths:
-            raise ValueError("Custom memory files must be included by 'talloc scan --files'.")
+            raise ValueError("Custom memory files must be inside the project and not ignored.")
         selected.add(name)
     return sorted(selected)
 
