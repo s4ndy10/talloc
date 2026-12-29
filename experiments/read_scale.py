@@ -60,8 +60,10 @@ def main():
     tokenizer = llama_cpp.Llama(model_path=str(path), vocab_only=not verify, verbose=False,
                                  n_ctx=8192, n_threads=4, n_threads_batch=4, n_gpu_layers=0)
     sdk = Path(__file__).with_name("accounting.mjs")
+    workflows = "--workflows" in sys.argv
+    suite = "--workflows" if workflows else "--reads"
     with tempfile.TemporaryDirectory() as home:
-        result = subprocess.run(["bun", "--no-install", sdk, "--reads", "--measure"],
+        result = subprocess.run(["bun", "--no-install", sdk, suite, "--measure"],
                                 env={"PATH": os.environ["PATH"], "HOME": home}, timeout=60,
                                 stdout=subprocess.PIPE, check=True)
     rows = []
@@ -70,13 +72,15 @@ def main():
         before = count(tokenizer, case["requests"], "expanded")
         after = count(tokenizer, case["requests"], "body")
         saved = {key: before[key] - after[key] for key in before}
-        if not case["scenario"]["repeats"]:
+        if case["scenario"].get("workflow") == "navigation":
+            assert saved["full"] > 0 and saved["fresh"] > 0
+        elif not case["scenario"].get("repeats"):
             assert before == after
         row = {**case["scenario"], "expanded": before, "compact": after, "saved": saved}
-        if verify and row["lines"] == 100:
+        if verify and row.get("lines") == 100:
             row["lookup"] = {key: lookup(tokenizer, case, key) for key in ("expanded", "body")}
         rows.append(row)
-    assert len(rows) == 6
+    assert len(rows) == (3 if workflows else 6)
     print(json.dumps({"tokenizer_sha256": MODEL, "llama_cpp": llama_cpp.__version__, "rows": rows}, indent=2))
 
 

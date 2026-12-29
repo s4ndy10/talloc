@@ -20,7 +20,7 @@ function measure(messages, injected, edits) {
   const counts = {}
   const add = (key, n) => { counts[key] = (counts[key] ?? 0) + n }
   const calls = new Map()
-  const references = new Set(edits.map(e => e.part))
+  const references = new Map(edits.map(e => [e.part, e.referenceSize]))
   const latest = messages.findLast(m => m.role === "user" && m !== injected)
   let previousError
   for (const message of messages) {
@@ -45,8 +45,9 @@ function measure(messages, injected, edits) {
           }
         } else if (type === "json" || type === "error") size = JSON.stringify(value ?? "").length
         else add("unsupported", 1)
-        const source = references.has(p) ? "talloc" : call?.category ?? category(p.name)
-        add(source, size)
+        const referenceSize = references.get(p) ?? 0
+        if (referenceSize) add("talloc", referenceSize)
+        add(call?.category ?? category(p.name), size - referenceSize)
         if (size >= 4096) add("large", size)
         if (type === "error") {
           add("errors", 1)
@@ -109,42 +110,96 @@ function profiler(ctx) {
   }
 }
 
+// Only index lines that stay visible in this request. A later reference must
+// always point directly to the text, never to another reference.
+function compactRange(text, path, id, files) {
+  const header = /^Read file (.+), lines (\d{1,9})-(\d{1,9})\n/.exec(text)
+  if (!header || header[1] !== path) return
+  const start = Number(header[2])
+  const count = Number(header[3]) - start + 1
+  if (!start || count < 8 || count > 2000) return
+  const lines = text.slice(header[0].length).split("\n", count + 2)
+  if (lines.length !== count && !(lines.length === count + 1 &&
+      /^\[Output truncated\. Continue reading with offset: \d+\]$/.test(lines[count]))) return
+  for (let i = 0; i < count; i++) {
+    if (!lines[i].startsWith(`${start + i}: `)) return
+  }
+  const previous = files.get(path) ?? new Map()
+  files.set(path, previous)
+  const output = []
+  let referenceSize = 0
+  for (let i = 0; i < count;) {
+    const prior = previous.get(start + i)
+    if (!prior || prior.line !== lines[i]) {
+      previous.set(start + i, { id, line: lines[i] })
+      output.push(lines[i++])
+      continue
+    }
+    const from = i
+    while (i < count) {
+      const entry = previous.get(start + i)
+      if (entry?.id !== prior.id || entry.line !== lines[i]) break
+      i++
+    }
+    const block = lines.slice(from, i).join("\n")
+    const marker = `[talloc: lines ${start + from}-${start + i - 1} unchanged; see read ${prior.id}]`
+    if (i - from >= 8 && block.length - marker.length >= 512) {
+      output.push(marker)
+      referenceSize += marker.length
+    } else output.push(block)
+  }
+  if (!referenceSize) return
+  if (lines.length > count) output.push(lines[count])
+  return { value: header[0] + output.join("\n"), referenceSize }
+}
+
 // Build edits only from the current request. The earliest full result stays
 // in place so that adding another call does not rewrite the cached prefix.
 function duplicateReads(messages) {
   if (messages.length > 2048) return []
   const calls = new Map()
   const first = new Map()
+  const files = new Map()
+  const ids = new Set()
   const edits = []
   let remaining = 4 * 1024 * 1024
   for (const [index, message] of messages.entries()) {
     if (message.role !== "assistant" && message.role !== "tool") continue
     for (const [position, part] of message.content.entries()) {
-      if (part.name !== "read" || !part.id || part.providerExecuted || part.namespace) continue
+      if (part.name !== "read" || !/^[\w.:-]{1,128}$/.test(part.id ?? "") || part.providerExecuted || part.namespace) continue
       if (part.type === "tool-call" && message.role === "assistant") {
+        if (ids.has(part.id)) return []
+        ids.add(part.id)
         if (typeof part.input?.path !== "string") continue
         const key = JSON.stringify(part.input)
-        if (key.length <= 2048) calls.set(part.id, key)
+        if (key.length <= 2048) calls.set(part.id, { key, path: part.input.path })
         continue
       }
       if (message.role !== "tool" || part.type !== "tool-result" || !calls.has(part.id)) continue
-      const key = calls.get(part.id)
+      const { key, path } = calls.get(part.id)
       calls.delete(part.id)
       const text = part.result.value
-      if (part.result.type !== "text" || typeof text !== "string" || text.length < 4096) {
+      if (part.result.type !== "text" || typeof text !== "string") {
         first.delete(key)
+        files.delete(path)
         continue
       }
       remaining -= text.length
       if (remaining < 0) return edits
       const original = first.get(key)
-      if (!original || original.text !== text) {
-        first.set(key, { id: part.id, text })
-        continue
+      let replacement
+      if (original && original.text === text && original.id !== part.id) {
+        if (text.length < 4096) continue
+        const value = `[talloc: identical read; full text in earlier tool call ${original.id}]`
+        replacement = { value, referenceSize: value.length }
+      } else {
+        replacement = compactRange(text, path, part.id, files)
+        if (!replacement) first.set(key, { id: part.id, text })
+        else first.delete(key)
       }
-      if (part.id === original.id || !/^[\w.:-]{1,128}$/.test(original.id)) continue
-      const value = `[talloc: identical read; full text in earlier tool call ${original.id}]`
-      edits.push({ index, position, removed: text.length - value.length,
+      if (!replacement) continue
+      const { value, referenceSize } = replacement
+      edits.push({ index, position, referenceSize, removed: text.length - value.length,
                    part: { ...part, result: { ...part.result, value } } })
     }
   }

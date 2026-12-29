@@ -103,9 +103,26 @@ reference costs by the four-character heuristic). The verbose run had
 quiet run had none. These workloads deliberately exercise the patterns;
 they do not establish their frequency in normal development.
 
-Before trying a read rewrite, require the unchanged original span in the
-**current** model context, preserve line numbers, edits and truncation
-notices, and abstain on missing references. For pytest, distinguish process
+### Overlapping reads
+
+Run `PATH="$PWD/.venv/bin:$PATH" bun --no-install experiments/overlap.mjs`
+to check edits, multiple earlier ranges, missing context and malformed
+numbering. The plugin requires a matching file path, line numbers and text.
+Each range must have at least eight consecutive lines from one earlier
+visible read and save at least 512 UTF-16 units after its reference.
+The SDK workflow reconstructs every shortened read from the outgoing
+request and checks it against the original session export.
+
+To count the full input using the pinned tokenizer, run
+`PATH="$PWD/.venv/bin:$PATH" "$work/eval/bin/python" experiments/read_scale.py "$work/model.gguf" --workflows`.
+On the navigation fixture, tool text including replay fell from 53,601
+to 43,708 UTF-16 units (18.5%). Across all model requests including
+tool schemas, the input proxy fell from 48,696 to 45,624 tokens (6.3%).
+Excluding reused prefixes it fell from 13,410 to 11,579. Both pytest
+controls were unchanged. Actions were scripted: this does not establish
+end-to-end task savings or meet the release gate.
+
+For pytest, distinguish process
 exit from tool completion: the shell tool completed normally with exit 1.
 Preserve the failing case, traceback, warnings, counts and exit status.
 Verify with paired tasks, including retries and retrieval of omitted detail.

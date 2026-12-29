@@ -49,7 +49,15 @@ async function transport(input, init) {
   const request = new Request(input, init)
   assert.equal(request.url, "https://fixture.invalid/v1/chat/completions")
   const body = await request.json()
-  if (workflows) deliveries.push(body.messages.filter(m => m.role === "tool"))
+  if (workflows) {
+    deliveries.push(body.messages.filter(m => m.role === "tool"))
+    if (process.argv.includes("--measure")) {
+      const expanded = structuredClone(body)
+      const batch = expanded.messages.filter(m => m.role === "tool")
+      batch.forEach((m, i) => { m.content = expandRange(deliveries.at(-1), i) })
+      scenario.requests.push({ expanded, body })
+    }
+  }
   if (reads) {
     deliveries.push(body)
     if (scenario.change && calls.length === 1) {
@@ -88,6 +96,22 @@ async function transport(input, init) {
     { headers: { "Content-Type": "text/event-stream" } })
 }
 
+// Restore each range from an earlier *visible* result, without following
+// reference chains. Compare the reconstruction to the unmodified export.
+function expandRange(batch, index) {
+  return batch[index].content.replace(/^\[talloc: lines (\d+)-(\d+) unchanged; see read ([\w.:-]+)\]$/gm,
+    (_, start, end, id) => {
+      const source = batch.slice(0, index).find(m => m.tool_call_id === id)
+      assert(source, `Missing earlier result ${id}`)
+      const lines = source.content.split("\n").filter(line => {
+        const n = Number(/^(\d+): /.exec(line)?.[1])
+        return n >= Number(start) && n <= Number(end)
+      })
+      assert.equal(lines.length, Number(end) - Number(start) + 1)
+      return lines.join("\n")
+    })
+}
+
 async function workflowTrials(client) {
   let cumulative = 0
   copyFileSync(fileURLToPath(new URL("../src/talloc/memory.py", import.meta.url)), join(directory, "memory.py"))
@@ -107,6 +131,7 @@ def test_limit(limit):
                                 run("pytest -q 'test_limits.py::test_limit[57]'")] },
   ]) {
     calls.length = deliveries.length = 0
+    scenario.requests = []
     const { id: sessionID } = await client.sessions.create({ location: { directory }, model, title: scenario.name })
     await client.sessions.prompt({ sessionID, text: "Investigate the implementation and report the issue." })
     await client.experimental.session.wait({ sessionID })
@@ -116,6 +141,7 @@ def test_limit(limit):
     assert.equal(results.length, scenario.actions.length)
     if (scenario.name === "navigation") {
       assert(results.every(m => m.content.includes("Read file memory.py")))
+      assert(results.slice(1).every(m => m.content.includes("[talloc: lines ")))
       await verifyProfile("File reads")
     } else {
       assert(results[0].content.includes("99 passed"), results[0].content.slice(-500))
@@ -134,7 +160,10 @@ def test_limit(limit):
     for (const m of data.messages.filter(m => m.type === "assistant")) {
       for (const p of m.content.filter(p => p.type === "tool")) {
         const parts = p.state.content.map(c => c.text)
-        assert.equal(results.find(r => r.tool_call_id === p.id).content, parts.join("\n"))
+        for (const batch of deliveries) {
+          const index = batch.findIndex(r => r.tool_call_id === p.id)
+          if (index !== -1) assert.equal(expandRange(batch, index), parts.join("\n"))
+        }
         lengths.set(p.id, parts.join("").length)
       }
     }
@@ -142,14 +171,20 @@ def test_limit(limit):
     const withReplay = deliveries.flat().reduce((sum, m) => sum + lengths.get(m.tool_call_id), 0)
     const estimated = Object.values(report.sources).reduce((sum, source) => sum + source.output, 0)
     assert(Math.abs(estimated - once / 4) <= results.length / 2)
-    cumulative += withReplay
+    const omitted = deliveries.flat().reduce((sum, m) =>
+      sum + (m.content.includes("[talloc: lines ") ? lengths.get(m.tool_call_id) - m.content.length : 0), 0)
+    cumulative += withReplay - omitted
     const measured = execFileSync("python3", ["-c", `import json, sqlite3
 rows = sqlite3.connect("talloc/usage.sqlite3").execute("SELECT counters FROM context_profiles")
-print(sum(c.get("read", 0) + c.get("test", 0) for c in (json.loads(row[0]) for row in rows)))`],
+print(sum(c.get("read", 0) + c.get("test", 0) + c.get("talloc", 0) for c in (json.loads(row[0]) for row in rows)))`],
       { cwd: directory, encoding: "utf8" })
     assert.equal(Number(measured), cumulative)
-    console.log(JSON.stringify({ workflow: scenario.name, onceUnits: once,
-      replayedUnits: withReplay, wireUnits: units(deliveries.flat()), ...report }))
+    if (process.argv.includes("--measure")) {
+      console.log(JSON.stringify({ scenario: { workflow: scenario.name }, requests: scenario.requests }))
+    } else {
+      console.log(JSON.stringify({ workflow: scenario.name, onceUnits: once,
+        replayedUnits: withReplay, omitted, wireUnits: units(deliveries.flat()), ...report }))
+    }
   }
 }
 
