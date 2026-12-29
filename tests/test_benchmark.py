@@ -38,3 +38,14 @@ def test_recovery_cannot_hide_a_regression_or_flat_usage():
     assert summarize(rows)["savings_gate"]
     rows[1].update(tokens=120, input=120)
     assert not summarize(rows)["savings_gate"]
+
+
+def test_material_gate_requires_both_scale_and_relative_effect():
+    rows = [sample("a", "baseline", 10000, True), sample("a", "talloc", 9000, True)]
+    assert summarize(rows)["material_gate"]
+    rows[0].update(tokens=20000, input=20000)
+    rows[1].update(tokens=19000, input=19000)
+    assert not summarize(rows)["material_gate"]
+    rows[0].update(tokens=2000, input=2000)
+    rows[1].update(tokens=1500, input=1500)
+    assert not summarize(rows + [dict(row, seed=43) for row in rows])["material_gate"]

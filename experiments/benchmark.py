@@ -187,6 +187,9 @@ def summarize(rows):
     totals["regressions"] = sum(p["baseline"]["passed"] and not p["talloc"]["passed"] for p in pairs.values())
     totals["recoveries"] = sum(p["talloc"]["passed"] and not p["baseline"]["passed"] for p in pairs.values())
     totals["savings_gate"] = bool(a["passed"] and not totals["regressions"] and totals["tokens_saved"] > 0)
+    # Repeating the suite more times must not turn a small effect into a win.
+    totals["material_gate"] = bool(totals["savings_gate"] and totals["net_percent"] >= 10
+                                   and totals["tokens_saved"] >= 1000 * len(a["suite_tokens"]))
     matched = [p for p in pairs.values() if p["baseline"]["passed"] and p["talloc"]["passed"]]
     totals["shared_successes"] = len(matched)
     totals["shared_tokens_saved"] = sum(p["baseline"]["tokens"] - p["talloc"]["tokens"] for p in matched)
