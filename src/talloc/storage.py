@@ -32,7 +32,7 @@ def database():
             db.execute("BEGIN IMMEDIATE")
             db.execute("CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY)")
             version = db.execute("SELECT coalesce(max(version),0) FROM schema_migrations").fetchone()[0]
-            if version > 5:
+            if version > 6:
                 raise sqlite3.DatabaseError("unsupported schema")
             if version < 1:
                 db.execute("""CREATE TABLE projects(
@@ -71,6 +71,13 @@ def database():
             if version < 5:
                 db.execute("ALTER TABLE memory_watch ADD COLUMN stack TEXT NOT NULL DEFAULT '{}'")
                 db.execute("INSERT INTO schema_migrations VALUES (5)")
+            if version < 6:
+                db.execute("""CREATE TABLE IF NOT EXISTS context_profiles(
+                    project INTEGER REFERENCES projects(id), agent TEXT NOT NULL,
+                    session_hash TEXT NOT NULL, run TEXT NOT NULL,
+                    requests INTEGER NOT NULL, counters TEXT NOT NULL,
+                    PRIMARY KEY(project, agent, session_hash, run))""")
+                db.execute("INSERT INTO schema_migrations VALUES (6)")
             yield db
     finally:
         db.close()

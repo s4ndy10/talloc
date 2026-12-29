@@ -10,7 +10,7 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
-from . import adapters, integration, memory, storage
+from . import adapters, integration, memory, profile, storage
 from .discovery import scanner
 
 app = typer.Typer(no_args_is_help=True, add_completion=False,
@@ -107,6 +107,7 @@ def init(yes: bool = typer.Option(False, "--yes", "-y", help="Confirm listed act
     console.print("Detect stack from filenames and Python/JS dependency manifests.")
     if auto_sync:
         console.print("OpenCode: install usage tracking and memory in .opencode/plugins/.")
+        console.print("Profile context locally using numeric counts, without saving tool output.")
         console.print("Suggest a different approach after three identical tool errors.")
         console.print("Replace large exact repeat reads with references in model context.")
         console.print("Auto-refresh paths and selected documents, including future root README.md, "
@@ -167,13 +168,38 @@ def status():
     root = project_root()
     with local_errors():
         summaries = storage.summaries(root)
+        context = profile.summary(root)
         console.print(f"Project: {root}")
         show_stack(root)
     if not summaries:
         console.print("No sessions recorded yet. Token usage is unknown.")
-        return
     for agent, (sessions, messages) in summaries.items():
         show_usage(agent, sessions, messages)
+    if context:
+        show_profile(context)
+
+
+def show_profile(context):
+    table = Table(f"OpenCode context · hook calls: {context['requests']}", "Est. tokens", "Share")
+    total = sum(context[key] for key in profile.SOURCES)
+    for key in sorted(profile.SOURCES, key=lambda k: context[k], reverse=True):
+        if context[key]:
+            table.add_row(profile.SOURCES[key], f"{profile.estimate(context[key]):,}",
+                          f"{context[key] / total:.1%}")
+    if total:
+        console.print(table)
+    if context["large"]:
+        console.print(f"Large tool results (4,096+ chars): ~{profile.estimate(context['large']):,} "
+                      "tokens included above")
+    console.print(f"Tool errors in context: {context['errors']:,} · "
+                  f"~{profile.estimate(context['error_text']):,} error tokens · "
+                  f"Repeated failures: {context['retries']:,} · "
+                  f"Unsupported parts: {context['unsupported']:,}")
+    if context["references"]:
+        console.print(f"Repeat read references: {context['references']:,} · "
+                      f"~{profile.estimate(context['removed']):,} input tokens omitted")
+    console.print("Text estimates (4 characters/token), including replayed history. "
+                  "Not billed usage or verified savings.")
 
 
 def show_stack(root: Path):

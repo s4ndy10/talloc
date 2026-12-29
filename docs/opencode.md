@@ -42,6 +42,43 @@ completion markers and counters to the local collector. A failed import
 does not block the agent. A missed notification can leave stale totals;
 use manual sync to recover a supported history.
 
+## Context profiling
+
+The managed memory plugin measures visible context after talloc's edits.
+The `status` table ranks the observed text, not total session usage. It
+uses OpenCode v2.4.4's `packages/core/src/util/token.ts` heuristic (UTF-16
+string length divided by four, rounded after aggregation). Shares use
+unrounded lengths. Code, JSON and non-English text can differ substantially
+from provider tokenization. No usage counters are apportioned by this ratio.
+
+- Each hook invocation counts the context it sees, even if history is
+  replayed, the request is cancelled, another hook edits it, or the provider
+  reuses a prefix. The latest user text, earlier conversation, system text
+  when present, serialized tool arguments, results and talloc additions are
+  separate buckets. This is not a count of unique messages or completed API calls.
+- Shell classification uses common command prefixes (`pytest`, `npm test`,
+  `cargo build`, etc.). Other commands stay under terminal. Unknown tools
+  have their own combined bucket. Media, unsupported parts, tool schemas
+  and provider framing aren't estimated. Large outputs and error text are
+  subsets, not additional spend. Repeated failures count adjacent identical
+  structured failures within a turn, not all failed tests or agent retries.
+- Estimated omitted text is the length difference between full reads and
+  the references actually inserted. It is not measured savings. References
+  themselves contribute to talloc overhead.
+- Counters start when the plugin loads. Each session's cumulative snapshots
+  are coalesced over 500 ms, verified against the project, and written by a
+  background child. The last partial window, evicted sessions (32 active
+  slots), failed writes and unsupported contexts can be missing. Parent/child
+  and fork checks exclude child and fork sessions. There is no history backfill.
+  The profile table holds fixed counters, project and agent keys, a hashed
+  session ID and random run ID. Tool text and commands stay in memory.
+
+With the development environment on PATH, run `bun --no-install
+experiments/profile.mjs` to verify a synthetic mix of commands, searches,
+history and tool output, fork exclusion and absence of the fixture's private
+text from SQLite. The `--reads` and `--loop` SDK experiments also check
+profile delivery via `status` with event persistence on and off.
+
 ## Automatic memory refresh
 
 For the optional memory check use `--memory` instead of `--observer` in

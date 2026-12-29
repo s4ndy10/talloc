@@ -21,6 +21,17 @@ const cli = (...args) => execFileSync("talloc", args, {
 })
 const calls = []
 let scenario
+let profiled = 0
+async function verifyProfile(expected) {
+  profiled += calls.length
+  const deadline = Date.now() + 5000
+  while (true) {
+    const status = cli("status")
+    if (status.includes(`hook calls: ${profiled} `) && status.includes(expected)) return
+    assert(Date.now() < deadline, `Missing ${expected}: ${status}`)
+    await Bun.sleep(100)
+  }
+}
 const model = { providerID: "mock", id: "fixture" }
 const config = {
   model: "mock/fixture",
@@ -122,6 +133,7 @@ async function readTrials(client, persist) {
     } else {
       console.error({ persist, ...scenario })
     }
+    await verifyProfile(scenario.repeats ? "Repeat read references:" : "File reads")
   }
 }
 
@@ -207,6 +219,7 @@ try {
         await client.experimental.session.wait({ sessionID })
         assert.equal(calls.length, 6)
         assert.deepEqual(deliveries, [5])
+        await verifyProfile("error tokens")
         const data = await client.experimental.session.export({ sessionID })
         assert(!JSON.stringify(data.messages).includes("Three identical tool attempts"))
         console.log({ persist, attempts: 5, advisoryOnRequest: deliveries[0] })

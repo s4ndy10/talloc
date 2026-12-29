@@ -35,9 +35,10 @@ report or release artifact when closing an item. Reopen it on regression.
 
 - [x] Reconcile supported OpenCode counters, deduplicate repeated imports
   and separate cache, reasoning and unattributed usage. [Evidence](docs/opencode.md)
-- [ ] Profile model-bound context by source, repeated reads, searches,
+- [x] Profile model-bound context by source, repeated reads, searches,
   terminal/build/test output, history, failures and talloc overhead. Show
   coverage, exclusions and uncertainty. Never add estimates to agent totals.
+  [Scope and controlled tests](docs/opencode.md#context-profiling)
 - [ ] Validate attribution against controlled model requests and consented
   real development sessions. Test interrupted, forked, compacted and moved
   sessions; explicitly mark unsupported histories as incomplete.

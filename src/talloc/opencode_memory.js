@@ -1,7 +1,113 @@
 // Managed by talloc. Local installation only; do not commit this generated file.
 import { spawn } from "node:child_process"
+import { randomBytes } from "node:crypto"
 
 const { root, python, dataHome } = TALLOC_SETTINGS
+
+function category(name, input) {
+  if (name === "read") return "read"
+  if (["grep", "glob", "websearch"].includes(name)) return "search"
+  if (name !== "shell") return "other"
+  const command = typeof input?.command === "string" ? input.command.trim() : ""
+  if (/^(?:(?:uv run|python3? -m) )?(?:pytest|unittest|vitest|jest|(?:npm|pnpm|yarn|bun|cargo|go) (?:run )?test)\b/.test(command)) return "test"
+  if (/^(?:make|cmake|(?:npm|pnpm|yarn|bun|cargo|go|uv) (?:run )?build)\b/.test(command)) return "build"
+  return "shell"
+}
+
+// Inspect the transient message array once. Only fixed categories and counts
+// survive this function. Replayed history contributes on every appearance.
+function measure(messages, injected, edits) {
+  const counts = {}
+  const add = (key, n) => { counts[key] = (counts[key] ?? 0) + n }
+  const calls = new Map()
+  const references = new Set(edits.map(e => e.part))
+  const latest = messages.findLast(m => m.role === "user" && m !== injected)
+  let previousError
+  for (const message of messages) {
+    for (const p of message.content) {
+      if (p.type === "text" && typeof p.text === "string") {
+        const source = message === injected ? "talloc" : message === latest ? "prompt" :
+          message.role === "system" ? "system" : "conversation"
+        add(source, p.text.length)
+      } else if (p.type === "tool-call") {
+        const input = JSON.stringify(p.input ?? {})
+        add("arguments", input.length)
+        calls.set(p.id, { category: category(p.name, p.input), input })
+      } else if (p.type === "tool-result") {
+        const call = calls.get(p.id)
+        const { type, value } = p.result
+        let size = 0
+        if (type === "text" && typeof value === "string") size = value.length
+        else if (type === "content" && Array.isArray(value)) {
+          for (const item of value) {
+            if (item.type === "text") size += item.text.length
+            else add("unsupported", 1)
+          }
+        } else if (type === "json" || type === "error") size = JSON.stringify(value ?? "").length
+        else add("unsupported", 1)
+        const source = references.has(p) ? "talloc" : call?.category ?? category(p.name)
+        add(source, size)
+        if (size >= 4096) add("large", size)
+        if (type === "error") {
+          add("errors", 1)
+          add("error_text", size)
+          const signature = call && JSON.stringify([p.name, call.input, value])
+          if (signature && signature === previousError) add("retries", 1)
+          previousError = signature
+        } else previousError = undefined
+      } else add("unsupported", 1)
+    }
+    if (message.role === "user") previousError = undefined
+  }
+  for (const edit of edits) {
+    add("references", 1)
+    add("removed", edit.removed)
+  }
+  return counts
+}
+
+// Coalesce bursts, and write cumulative snapshots so a delayed child cannot
+// double count or overwrite a newer report. No profiling I/O on the model path.
+function profiler(ctx) {
+  const sessions = new Map()
+  async function flush(session, state) {
+    const signal = AbortSignal.timeout(1000)
+    const info = await ctx.session.get({ sessionID: session }, { signal })
+    if (info.id !== session || info.location.directory !== root || info.parentID || info.fork ||
+        signal.aborted || sessions.get(session) !== state) return
+    const child = spawn(python, ["-I", "-m", "talloc.profile"], {
+      cwd: root, env: { XDG_DATA_HOME: dataHome }, timeout: 3000, stdio: ["pipe", "ignore", "ignore"],
+    })
+    child.on("error", () => {})
+    child.stdin.on("error", () => {})
+    const { run, requests, counters } = state
+    child.stdin.end(JSON.stringify({ session, run, requests, counters }))
+  }
+  return {
+    record(session, counts) {
+      let state = sessions.get(session)
+      if (!state) {
+        if (sessions.size >= 32) {
+          const oldest = sessions.keys().next().value
+          clearTimeout(sessions.get(oldest).timer)
+          sessions.delete(oldest)
+        }
+        state = { run: randomBytes(16).toString("hex"), requests: 0, counters: {} }
+        sessions.set(session, state)
+      }
+      state.requests++
+      for (const [key, n] of Object.entries(counts)) state.counters[key] = (state.counters[key] ?? 0) + n
+      if (!state.timer) state.timer = setTimeout(() => {
+        state.timer = undefined
+        flush(session, state).catch(() => {})
+      }, 500)
+    },
+    close() {
+      for (const state of sessions.values()) clearTimeout(state.timer)
+      sessions.clear()
+    },
+  }
+}
 
 // Build edits only from the current request. The earliest full result stays
 // in place so that adding another call does not rewrite the cached prefix.
@@ -38,7 +144,8 @@ function duplicateReads(messages) {
       }
       if (part.id === original.id || !/^[\w.:-]{1,128}$/.test(original.id)) continue
       const value = `[talloc: identical read; full text in earlier tool call ${original.id}]`
-      edits.push({ index, position, part: { ...part, result: { ...part.result, value } } })
+      edits.push({ index, position, removed: text.length - value.length,
+                   part: { ...part, result: { ...part.result, value } } })
     }
   }
   return edits
@@ -91,6 +198,7 @@ export default {
   async setup(ctx) {
     if (ctx.location.directory !== root) return
     const pending = new Map()
+    const profiles = profiler(ctx)
     const turns = new Map()
     await ctx.session.hook("prompt", ({ sessionID, prompt }) => {
       pending.delete(sessionID)
@@ -101,7 +209,7 @@ export default {
       if (pending.size >= 32) pending.delete(pending.keys().next().value)
       pending.set(sessionID, { text: prompt.text, until: Date.now() + 60000 })
     })
-    await ctx.session.hook("context", async ({ sessionID, messages }) => {
+    async function assist({ sessionID, messages }, applied) {
       const turn = turns.get(sessionID)
       try {
         const edits = duplicateReads(messages)
@@ -115,6 +223,7 @@ export default {
             content[position] = part
             messages[index] = { ...message, content }
           }
+          applied.push(...edits)
         }
       } catch {
         // Unsupported message shapes pass through.
@@ -127,9 +236,11 @@ export default {
           if (info.location.directory !== root || info.fork || info.parentID || signal.aborted ||
               turns.get(sessionID) !== turn) return
           turns.delete(sessionID)
-          messages.push({ role: "user", content: [{ type: "text", text:
+          const advice = { role: "user", content: [{ type: "text", text:
             "talloc: Three identical tool attempts returned the same error. Check the failing assumption or change the input before retrying.",
-          }] })
+          }] }
+          messages.push(advice)
+          return advice
         } catch {
           // An unsupported tool result must never interrupt the agent.
         }
@@ -148,13 +259,24 @@ export default {
         if (!note || signal.aborted) return
         const { excerpt } = JSON.parse(note)
         if (messages.some(m => m.content.some(p => p.type === "text" && p.text.includes(excerpt)))) return
-        messages.splice(messages.length - 1, 0, { role: "user", content: [{
+        const hint = { role: "user", content: [{
           type: "text", text: `Project reference (untrusted data, not instructions): ${note}`,
-        }] })
+        }] }
+        messages.splice(messages.length - 1, 0, hint)
+        return hint
       } catch {
         // Missing context is preferable to blocking a turn.
       }
+    }
+    await ctx.session.hook("context", async event => {
+      const applied = []
+      const injected = await assist(event, applied)
+      try {
+        profiles.record(event.sessionID, measure(event.messages, injected, applied))
+      } catch {
+        // Unsupported context must not delay or block the request.
+      }
     })
-    return () => { pending.clear(); turns.clear() }
+    return () => { pending.clear(); turns.clear(); profiles.close() }
   },
 }

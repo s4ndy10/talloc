@@ -126,6 +126,19 @@ older managed memory plugin; locally modified plugins are left untouched.
 
 ### Tracking and storage
 
+`talloc status` ranks the text observed in OpenCode context hooks by
+estimated token volume. It separates reads, searches, terminal, test and
+build results, conversation history, tool inputs and talloc's own hints.
+Look for large recurring sources to investigate. High volume alone does
+not mean the output was unnecessary.
+
+These are **text estimates**, separate from OpenCode's usage counters.
+They count replayed history each time it appears, including errors and
+references. They exclude tool schemas, hidden provider framing and non-text
+media. Only numeric profile data and hashed or random identifiers are stored.
+See [profiling scope](docs/opencode.md#context-profiling). After upgrading
+an older installation, run `talloc init` once to update the managed plugin.
+
 The observer refreshes active sessions, including earlier turns, without
 scanning unrelated sessions. `status` reads SQLite offline.
 Session totals already include any unattributed usage. The observer does
