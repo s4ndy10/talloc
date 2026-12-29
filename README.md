@@ -77,6 +77,9 @@ Credential detection is best effort. Documents must be UTF-8 and at most 512 KiB
 
 Prompt OpenCode normally. On a keyword match, talloc can include one quoted
 reference or matching file path (up to 640 UTF-8 bytes plus framing).
+Generic requests and tied file matches are skipped. Direct questions like
+“What's our tech stack?” can receive a short list of rechecked labels.
+For a package manager question, conflicting lockfile signals suppress the hint.
 Retrieval runs locally without a model call. Included text consumes input
 tokens; net savings have not been measured.
 

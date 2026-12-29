@@ -7,7 +7,7 @@ import sqlite3
 import sys
 from pathlib import Path
 
-from . import storage
+from . import policy, storage
 from .discovery import scanner, stack
 
 MAX_BYTES = 640
@@ -200,15 +200,47 @@ def terms(text: str) -> set[str]:
     return set(re.findall(r"\b\w{3,64}\b", text.casefold())) - STOP
 
 
+def stack_reference(db: sqlite3.Connection, project: int, root: Path, prompt: str) -> str:
+    row = db.execute("SELECT stack FROM memory_watch WHERE project=?", (project,)).fetchone()
+    if not row:
+        return ""
+    profile = json.loads(row[0])
+    paths = set(profile.values())
+    if not paths or len(paths) > 12:
+        return ""
+    # Revalidate a small evidence set rather than trusting a stale dependency list.
+    live = stack.detect(root, {path for path in paths if scanner.eligible(root, path)})
+    labels = sorted(profile.keys() & live.keys())
+    question = " ".join(prompt.casefold().split())
+    if "package manager" in question:
+        labels = [item for item in labels if item in {"npm", "pnpm", "Bun", "Yarn", "uv", "Poetry"}]
+        if len(labels) != 1:
+            return ""
+    elif "frameworks" in question:
+        labels = [item for item in labels if item in stack.FRAMEWORKS]
+    elif "languages" in question:
+        labels = [item for item in labels if item in stack.LANGUAGES.values() and item not in stack.FRAMEWORKS]
+    if not labels:
+        return ""
+    note = json.dumps({"source": "project filenames and dependencies",
+                       "excerpt": "Detected in worktree: " + ", ".join(labels)})
+    return note if len(note.encode()) <= MAX_BYTES else ""
+
+
 def retrieve(root: Path, prompt: str) -> str:
     words = terms(prompt[:4096])
-    if not 2 <= len(words) <= 32 or not storage.database_path().exists():
+    ask_stack = policy.stack_question(prompt)
+    if not storage.database_path().exists():
+        return ""
+    if not ask_stack and (not 2 <= len(words) <= 32 or not words - policy.GENERIC):
         return ""
     query = " OR ".join(f'"{word}"' for word in sorted(words))
     with sqlite3.connect(storage.database_path().as_uri() + "?mode=ro", uri=True, timeout=0.05) as db:
         if not db.execute("SELECT 1 FROM sqlite_master WHERE name='memory_items'").fetchone():
             return ""
         project = storage.project_id(db, root)
+        if ask_stack:
+            return stack_reference(db, project, root, prompt)
         rows = db.execute("""SELECT source,digest,line,heading,passage FROM memory_items
             WHERE project=? AND line>0 AND memory_items MATCH ? ORDER BY rank LIMIT 12""",
                           (project, query)).fetchall()
@@ -218,7 +250,7 @@ def retrieve(root: Path, prompt: str) -> str:
     checked = {}
     rows.sort(key=lambda row: len(words & terms(row[-1])), reverse=True)
     for source, digest, line, heading, passage in rows:
-        if len(words & terms(heading + " " + passage)) < 2 or not words & terms(passage):
+        if not policy.relevant(words, terms(heading + " " + passage)) or not words & terms(passage):
             continue
         if passage.casefold() in prompt.casefold():
             continue
@@ -234,14 +266,19 @@ def retrieve(root: Path, prompt: str) -> str:
         excerpt = json.dumps({"source": f"{source}:{line}", "excerpt": passage}, ensure_ascii=False)
         if len(excerpt.encode()) <= MAX_BYTES:
             return excerpt
+    candidates = []
     for source, searchable in paths:
-        if len(words & terms(searchable)) < 2 or source in prompt:
+        evidence = terms(searchable)
+        if not policy.relevant(words, evidence) or source in prompt:
             continue
         if not scanner.eligible(root, source):
             continue
         reference = json.dumps({"source": "project file map", "excerpt": source}, ensure_ascii=False)
         if len(reference.encode()) <= MAX_BYTES:
-            return reference
+            candidates.append((len(words & evidence), reference))
+    candidates.sort(reverse=True)
+    if candidates and (len(candidates) == 1 or candidates[0][0] > candidates[1][0]):
+        return candidates[0][1]
     return ""
 
 

@@ -31,6 +31,8 @@ JS = {"react": "React", "next": "Next.js", "vue": "Vue", "nuxt": "Nuxt",
       "tailwindcss": "Tailwind CSS", "@playwright/test": "Playwright"}
 PY = {"django": "Django", "fastapi": "FastAPI", "flask": "Flask", "pytest": "pytest",
       "typer": "Typer", "sqlalchemy": "SQLAlchemy", "pydantic": "Pydantic"}
+FRAMEWORKS = {"React", "Next.js", "Vue", "Nuxt", "Angular", "Svelte", "Express",
+              "Django", "FastAPI", "Flask", "Typer"}
 MANIFESTS = {"package.json", "pyproject.toml", "requirements.txt"}
 LIMIT = 256 * 1024
 
