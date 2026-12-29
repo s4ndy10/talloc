@@ -52,6 +52,43 @@ different revisions.
   fixtures cannot establish subscription savings or performance on large
   repositories, multi-session agent work or RTK-assisted development.
 
+## Intervention policy results
+
+The primary check is now **lower total tokens without losing any successful
+task/seed pair**. `savings_gate` also requires at least one baseline success.
+Extra successes cannot compensate for a regression. `shared_tokens_saved`
+shows the difference on pairs where both arms succeeded, separately from
+the all-attempt result. Neither metric estimates subscription savings.
+
+Run the command above with `--suite validation` for six additional edits
+covering named sources, conflicting defaults and literal overrides. The
+fixtures were committed before the policy change. Both engines used
+separate installations. A mixed-version run during installation was discarded.
+
+| Suite, 18 attempts per arm | Agent alone | Previous talloc | Revised talloc | Revised vs alone |
+|---|---:|---:|---:|---:|
+| Original | 4,329 / 3 passed | 4,329 / 6 | 4,086 / 6 | 5.61% fewer |
+| Validation | 3,471 / 9 passed | 3,493 / 14 | 3,297 / 15 | 5.01% fewer |
+
+The revised engine preserved every successful pair from both comparisons.
+Across both suites it used **439 fewer tokens than the previous engine**
+(7,822 → 7,383) and **417 fewer than the agent alone** (7,800 → 7,383).
+It supplied 18 hints instead of 33. The suites are small and repeated
+seeds often yielded identical behavior; these are not 36 independent tasks.
+
+- Original: the 243-token reduction came entirely from suppressing hints on
+  two still-failing tasks. The six previously successful edits cost the same.
+- Validation: the nine edits successful with and without talloc used 411
+  fewer tokens with talloc. The search locale lookup avoided a read. Across
+  all attempts the remaining tasks offset part of that benefit. Versus the
+  previous engine, the 14 shared successes saved 194 tokens; the revised
+  engine also recovered one production-channel edit.
+- These results test retrieval, not loop prevention. There were no retries.
+  Scores remain too low to extrapolate to full development sessions.
+
+Raw data: [original before](results-c5cde34.json), [original after](original-a5754d5.json),
+[validation before](validation-7a17e27.json), [validation after](validation-a5754d5.json).
+
 ## First results
 
 **No net token reduction.** At revision `c5cde34`, both arms consumed

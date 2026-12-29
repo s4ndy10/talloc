@@ -77,12 +77,16 @@ Credential detection is best effort. Documents must be UTF-8 and at most 512 KiB
 
 Prompt OpenCode normally. On a keyword match, talloc can include one quoted
 reference or matching file path (up to 640 UTF-8 bytes plus framing).
-Generic requests and tied file matches are skipped. Direct questions like
+Generic requests and tied matches are skipped. Talloc also skips common
+explicit overrides like `Set the preview theme to "dark"`, limits hints to
+named documents when detected, and budgets less space for weaker matches.
+Direct questions like
 “What's our tech stack?” can receive a short list of rechecked labels.
 For a package manager question, conflicting lockfile signals suppress the hint.
 Retrieval runs locally without a model call. Included text consumes input
-tokens. A [small local benchmark](experiments/README.md#first-results)
-found no overall token reduction. Real-world savings remain unverified.
+tokens. Two [small local suites](experiments/README.md#intervention-policy-results)
+used about 5% fewer tokens than the same agent alone after tuning the policy.
+Real-world savings remain unverified.
 
 **Memory updates as you work.** Before a supported prompt, talloc checks the
 approved documents and reindexes changed text. A new project can start empty:
