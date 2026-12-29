@@ -53,7 +53,7 @@ def test_upgrade_keeps_only_previously_approved_sources(root):
     note.write_text("Dashboard requests use cookies.")
     memory.index(root, ["notes.md"], paths={"notes.md"})
     with storage.database() as db:
-        db.execute("DELETE FROM schema_migrations WHERE version=4")
+        db.execute("DELETE FROM schema_migrations WHERE version>=4")
         db.execute("DROP TABLE memory_watch")
     (root / "DESIGN.md").write_text("Database access requires authentication.")
     note.write_text("Dashboard requests use headers.")

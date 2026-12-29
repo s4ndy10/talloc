@@ -32,7 +32,7 @@ def database():
             db.execute("BEGIN IMMEDIATE")
             db.execute("CREATE TABLE IF NOT EXISTS schema_migrations(version INTEGER PRIMARY KEY)")
             version = db.execute("SELECT coalesce(max(version),0) FROM schema_migrations").fetchone()[0]
-            if version > 4:
+            if version > 5:
                 raise sqlite3.DatabaseError("unsupported schema")
             if version < 1:
                 db.execute("""CREATE TABLE projects(
@@ -68,6 +68,9 @@ def database():
                     db.execute("""INSERT OR IGNORE INTO memory_watch
                         SELECT project, hex(randomblob(16)), '{}' FROM memory_items GROUP BY project""")
                 db.execute("INSERT INTO schema_migrations VALUES (4)")
+            if version < 5:
+                db.execute("ALTER TABLE memory_watch ADD COLUMN stack TEXT NOT NULL DEFAULT '{}'")
+                db.execute("INSERT INTO schema_migrations VALUES (5)")
             yield db
     finally:
         db.close()

@@ -104,6 +104,7 @@ def init(yes: bool = typer.Option(False, "--yes", "-y", help="Confirm listed act
             integration.check(root, False)
             integration.check(root, True)
     console.print("Local memory: file paths" + (", " + ", ".join(documents) if documents else " only"))
+    console.print("Detect stack from filenames and Python/JS dependency manifests.")
     if auto_sync:
         console.print("OpenCode: install usage tracking and memory in .opencode/plugins/.")
         console.print("Auto-refresh paths and selected documents, including future root README.md, "
@@ -117,6 +118,7 @@ def init(yes: bool = typer.Option(False, "--yes", "-y", help="Confirm listed act
     with local_errors():
         created = storage.register(root)
         count = memory.index(root, documents, paths=paths, skipped=skipped)
+        show_stack(root)
         if auto_sync:
             integration.configure(root, enable=True)
             integration.configure(root, enable=True, memory=True)
@@ -159,16 +161,23 @@ def sync(session: str = typer.Option("", "--session", "-s", help="Defaults to th
 
 @app.command()
 def status():
-    """Show usage stored for this project."""
+    """Show detected technologies and usage for this project."""
     root = project_root()
     with local_errors():
         summaries = storage.summaries(root)
-    console.print(f"Project: {root}")
+        console.print(f"Project: {root}")
+        show_stack(root)
     if not summaries:
         console.print("No sessions recorded yet. Token usage is unknown.")
         return
     for agent, (sessions, messages) in summaries.items():
         show_usage(agent, sessions, messages)
+
+
+def show_stack(root: Path):
+    labels = memory.technologies(root)
+    if labels:
+        console.print("Detected stack: " + ", ".join(labels))
 
 
 def show_usage(agent, sessions, messages):

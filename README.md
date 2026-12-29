@@ -32,7 +32,14 @@ If OpenCode isn't detected, setup builds local memory only.
 
 Discovery starts at the nearest Git worktree root, or the current directory
 outside Git. Empty projects are supported. Discovery indexes relative
-paths without reading source code. Only selected documents are read for text.
+paths without reading source code. `init` and `status` show detected technologies
+across the worktree, including nested packages and development tools. These are
+signals, not proof of the runtime or preferred package manager.
+
+Stack detection uses filenames and up to 64 eligible `package.json`,
+`pyproject.toml` and `requirements.txt` files (256 KiB each), shallowest first.
+It stores known labels and one evidence path per label, not manifest contents.
+Background tree refreshes also detect dependency changes. Nothing is executed.
 
 - Nested `.gitignore` files apply relative to their directory, even without
   Git installed. Rules apply to tracked paths too. Git's global excludes

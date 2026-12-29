@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 from . import storage
-from .discovery import scanner
+from .discovery import scanner, stack
 
 MAX_BYTES = 640
 MAX_FILE = 512 * 1024
@@ -89,6 +89,7 @@ def index(root: Path, files: list[str], *, paths: set[str] | None = None,
             if skipped is None:
                 raise
             skipped.append(name)
+    profile = profile_for(root, paths or set())
     with storage.database() as db:
         project = storage.project_id(db, root)
         db.execute("""CREATE VIRTUAL TABLE IF NOT EXISTS memory_items USING fts5(
@@ -102,8 +103,8 @@ def index(root: Path, files: list[str], *, paths: set[str] | None = None,
                 watched.update(dict.fromkeys(Path(name).stem.upper() + ".md" for name in DEFAULT_NOTES))
                 watched.update(dict.fromkeys(DEFAULT_NOTES))
             watched.update({name: digest for name, (digest, _) in notes.items()})
-            db.execute("INSERT INTO memory_watch VALUES (?,hex(randomblob(16)),?)",
-                       (project, json.dumps(watched)))
+            db.execute("INSERT INTO memory_watch VALUES (?,hex(randomblob(16)),?,?)",
+                       (project, json.dumps(watched), profile))
         for name, (digest, text) in notes.items():
             db.executemany("INSERT INTO memory_items VALUES(?,?,?,?,?,?)",
                            ((project, name, digest, *row) for row in passages(text)))
@@ -112,6 +113,17 @@ def index(root: Path, files: list[str], *, paths: set[str] | None = None,
         if paths:
             add_paths(db, project, paths)
         return count
+
+
+def profile_for(root: Path, paths: set[str]) -> str:
+    return json.dumps(stack.detect(root, {p for p in paths if len(p) <= 240 and not SECRET.search(p)}))
+
+
+def technologies(root: Path) -> list[str]:
+    with storage.database() as db:
+        row = db.execute("SELECT stack FROM memory_watch WHERE project=?",
+                         (storage.project_id(db, root),)).fetchone()
+        return list(json.loads(row[0])) if row else []
 
 
 def add_paths(db: sqlite3.Connection, project: int, paths: set[str]) -> None:
@@ -125,10 +137,10 @@ def refresh(root: Path, *, tree: bool = False) -> None:
     if not storage.database_path().is_file():
         return
     with sqlite3.connect(storage.database_path().as_uri() + "?mode=ro", uri=True, timeout=0.05) as db:
-        if not db.execute("SELECT 1 FROM sqlite_master WHERE name='memory_watch'").fetchone():
+        if not db.execute("SELECT 1 FROM schema_migrations WHERE version=5").fetchone():
             return  # The next collector write migrates an older database.
         project = storage.project_id(db, root)
-        watch = db.execute("SELECT generation,digests FROM memory_watch WHERE project=?",
+        watch = db.execute("SELECT generation,digests,stack FROM memory_watch WHERE project=?",
                            (project,)).fetchone()
         if not watch:
             return
@@ -137,11 +149,14 @@ def refresh(root: Path, *, tree: bool = False) -> None:
             existing = dict(db.execute(
                 "SELECT source,rowid FROM memory_items WHERE project=? AND line=0", (project,)))
 
-    digests = json.loads(watch[1])
+    generation, encoded, previous_profile = watch
+    profile = previous_profile
+    digests = json.loads(encoded)
     additions, removals = set(), set()
     if tree:
         result = scanner.scan(root)
         paths = {f.path for f in result.files}
+        profile = profile_for(root, paths)
         additions = paths - existing.keys()
         # Missing entries in a partial scan aren't evidence of deletion.
         if not result.truncated and not result.errors:
@@ -162,14 +177,14 @@ def refresh(root: Path, *, tree: bool = False) -> None:
         if digest != previous:
             digests[name] = digest
             changed[name] = text
-    if not (changed or additions or removals):
+    if not (changed or additions or removals or profile != previous_profile):
         return
 
     with storage.database() as db:
         # Never replay a scan over a concurrent setup, refresh or forget.
-        if not db.execute("""UPDATE memory_watch SET generation=hex(randomblob(16)), digests=?
+        if not db.execute("""UPDATE memory_watch SET generation=hex(randomblob(16)), digests=?, stack=?
                              WHERE project=? AND generation=?""",
-                          (json.dumps(digests), project, watch[0])).rowcount:
+                          (json.dumps(digests), profile, project, generation)).rowcount:
             return
         db.executemany("DELETE FROM memory_items WHERE rowid=?",
                        ((existing[name],) for name in removals))
