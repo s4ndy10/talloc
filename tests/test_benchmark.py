@@ -15,6 +15,8 @@ def test_fewer_tokens_can_still_cost_more_per_success():
     assert result["net_percent"] == 25
     assert result["per_success_net_percent"] == -50
     assert result["regressions"] == 1
+    assert not result["savings_gate"]
+    assert result["shared_tokens_saved"] == 30
     with pytest.raises(ValueError):
         summarize(rows[:-1])
     with pytest.raises(ValueError):
@@ -26,3 +28,13 @@ def test_no_success_or_zero_baseline_is_not_a_percentage():
     assert result["tokens_saved"] == -10
     assert "net_percent" not in result
     assert "per_success_net_percent" not in result
+
+
+def test_recovery_cannot_hide_a_regression_or_flat_usage():
+    rows = [sample("a", "baseline", 100, True), sample("a", "talloc", 80, False),
+            sample("b", "baseline", 100, False), sample("b", "talloc", 80, True)]
+    assert not summarize(rows)["savings_gate"]
+    rows[1]["passed"] = True
+    assert summarize(rows)["savings_gate"]
+    rows[1].update(tokens=120, input=120)
+    assert not summarize(rows)["savings_gate"]

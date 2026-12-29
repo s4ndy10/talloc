@@ -47,15 +47,34 @@ TASKS = {
 }
 
 
-def trial(model, grammar, root, task, seed, enabled):
-    request, key, initial, expected = TASKS[task]
+VALIDATION_FILES = {
+    "README.md": """The archive writer uses compression "zstd".
+The preview theme defaults to "light".
+The webhook dispatcher uses the legacy channel "email".""",
+    "DESIGN.md": """The search index locale is "fr".
+The webhook dispatcher uses the channel "push" for new accounts.
+The worker concurrency limit is 8.""",
+    "production.json": '{"channel":"sms"}',
+}
+VALIDATION_TASKS = {
+    "compression": ("Use the archive writer compression documented in README.md.", "compression", None, "zstd"),
+    "locale": ("Use the search index locale in DESIGN.md.", "locale", None, "fr"),
+    "theme": ('Set the preview theme to "dark".', "theme", "light", "dark"),
+    "concurrency": ("Change the worker concurrency limit to 4.", "limit", 8, 4),
+    "source": ("Read production.json for the webhook dispatcher channel.", "channel", None, "sms"),
+    "conflict": ("Use the webhook dispatcher channel for new accounts from DESIGN.md.", "channel", None, "push"),
+}
+
+
+def trial(model, grammar, root, task, seed, enabled, files, tasks):
+    request, key, initial, expected = tasks[task]
     target = root / "settings.json"
     original = {"unchanged": True}
     if initial is not None:
         original[key] = initial
     target.write_text(json.dumps(original))
     context = (f"{SYSTEM}\nKey: {key}\nsettings.json: {target.read_text()}\n"
-               f"Available files: {', '.join(FILES)}, settings.json")
+               f"Available files: {', '.join(files)}, settings.json")
     history = [{"role": "system", "content": context}, {"role": "user", "content": request}]
     event = {"prompt": request}
     row = dict(task=task, seed=seed, arm="talloc" if enabled else "baseline",
@@ -109,7 +128,7 @@ def trial(model, grammar, root, task, seed, enabled):
             row["reads"] += 1
             row["retries"] += int(value in seen)
             seen.add(value)
-            if value in FILES or value == "settings.json":
+            if value in files or value == "settings.json":
                 feedback = (root / value).read_text()
                 event = {"read": value, "text": feedback}
             else:
@@ -162,6 +181,10 @@ def summarize(rows):
         totals["per_success_net_percent"] = 100 * (1 - b["per_success"] / a["per_success"])
     totals["regressions"] = sum(p["baseline"]["passed"] and not p["talloc"]["passed"] for p in pairs.values())
     totals["recoveries"] = sum(p["talloc"]["passed"] and not p["baseline"]["passed"] for p in pairs.values())
+    totals["savings_gate"] = bool(a["passed"] and not totals["regressions"] and totals["tokens_saved"] > 0)
+    matched = [p for p in pairs.values() if p["baseline"]["passed"] and p["talloc"]["passed"]]
+    totals["shared_successes"] = len(matched)
+    totals["shared_tokens_saved"] = sum(p["baseline"]["tokens"] - p["talloc"]["tokens"] for p in matched)
     return totals
 
 
@@ -171,7 +194,9 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("model", type=Path)
     parser.add_argument("--repeats", type=int, default=3)
+    parser.add_argument("--suite", choices=["original", "validation"], default="original")
     args = parser.parse_args()
+    files, tasks = (VALIDATION_FILES, VALIDATION_TASKS) if args.suite == "validation" else (FILES, TASKS)
     if args.repeats < 1:
         parser.error("Use at least one paired trial")
     with args.model.open("rb") as stream:
@@ -185,7 +210,7 @@ def main():
         root = Path(tmp) / "project"
         root.mkdir()
         (root / ".git").mkdir()
-        for name, text in FILES.items():
+        for name, text in files.items():
             (root / name).write_text(text)
         (root / "settings.json").write_text("{}")
         start = time.monotonic()
@@ -194,13 +219,13 @@ def main():
                        check=True, stdout=subprocess.DEVNULL)
         setup_ms = round(1000 * (time.monotonic() - start))
         for repeat in range(args.repeats):
-            for i, task in enumerate(TASKS):
+            for i, task in enumerate(tasks):
                 first = bool((repeat + i) % 2)
                 for enabled in (first, not first):
-                    row = trial(model, grammar, root, task, 42 + repeat, enabled)
+                    row = trial(model, grammar, root, task, 42 + repeat, enabled, files, tasks)
                     rows.append(row)
                     print(task, row["arm"], row["tokens"], row["passed"], file=sys.stderr)
-    print(json.dumps(dict(model_sha256=MODEL, llama_cpp=llama_cpp.__version__, setup_ms=setup_ms,
+    print(json.dumps(dict(suite=args.suite, model_sha256=MODEL, llama_cpp=llama_cpp.__version__, setup_ms=setup_ms,
                           summary=summarize(rows), rows=rows), indent=2))
 
 
