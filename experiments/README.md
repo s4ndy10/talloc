@@ -83,8 +83,8 @@ From the checkout after `uv sync --locked` and `npm ci --prefix experiments`:
 env -i PATH="$PWD/.venv/bin:$PATH" HOME="$(mktemp -d)" timeout 45 bun --no-install experiments/accounting.mjs --workflows
 ```
 
-Four scripted OpenCode SDK sessions use actual file reads and shell
-commands in a temporary directory. The transport scripts the actions; no
+Five scripted OpenCode SDK sessions use actual file reads, local searches
+and shell commands in a temporary directory. The transport scripts the actions; no
 model decides what to do. The harness checks the session export against
 outgoing tool content and compares the profiler's cumulative read and test
 counts to the text passed to the transport, excluding separator newlines.
@@ -121,6 +121,23 @@ tool schemas, the input proxy fell from 48,696 to 45,624 tokens (6.3%).
 Excluding reused prefixes it fell from 13,410 to 11,579. Both pytest
 controls were unchanged. Actions were scripted: this does not establish
 end-to-end task savings or meet the release gate.
+
+### Overlapping local searches
+
+The search workflow runs two overlapping `grep` queries and two `glob`
+patterns. It reconstructs every result from the text actually visible in
+each outgoing request, then compares it to the original session export.
+The plugin groups at least four identical matches when a reference saves
+at least 512 UTF-16 units. Grep references retain file headings and line
+numbers. Glob references identify rows in earlier visible results, even if
+the order changes. Web searches are excluded.
+
+Run `PATH="$PWD/.venv/bin:$PATH" bun --no-install experiments/search.mjs`
+for changed results, missing history, different paths, truncation and
+full-output requests. The `--workflows` tokenizer check measured 50,162
+vs 43,480 estimated input tokens (13.3% fewer) in the scripted search
+session. Excluding shared prefixes, the estimate fell from 12,480 to
+9,890. This checks input size and recoverability, not task completion.
 
 ### Repeated terminal output
 

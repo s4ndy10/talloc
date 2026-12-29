@@ -67,6 +67,9 @@ function measure(messages, injected, edits) {
     } else if (edit.part.name === "shell") {
       add("shell_references", 1)
       add("shell_removed", edit.removed)
+    } else if (edit.matches) {
+      add("search_matches", edit.matches)
+      add("search_removed", edit.removed)
     } else {
       add("references", 1)
       add("removed", edit.removed)
@@ -197,7 +200,7 @@ function compactPytest(part, text) {
 function wantsFullOutput(messages) {
   const request = messages.findLast(m => m.role === "user")
   return !request || request.content.some(p => p.type === "text" &&
-    /\b(?:full|raw|verbose|verbatim|unfiltered|unabridged|complete|exact|every|individual|list|which|names?|passed|passing|(?:show|print|include|display) all)\b/i.test(p.text))
+    /\b(?:full|raw|verbose|verbatim|unfiltered|unabridged|complete|exact|every|individual|list|which|names?|passed|passing|(?:show|print|include|display) all|all (?:matches|paths|results|files))\b/i.test(p.text))
 }
 
 // The command has already run. Only replace a plain result if the same
@@ -219,14 +222,81 @@ function compactShell(part, call, output, previous) {
            part: { ...part, result: { ...part.result, value } } }
 }
 
+// Keep grep headings and line numbers. Glob order can change, so reference
+// each path by its position in the earlier visible result.
+function compactSearch(part, scope, searches) {
+  const text = part.result.value
+  const grep = part.name === "grep"
+  const lines = text.split("\n")
+  if (lines.length > 4096 || (grep && !/^Found \d+ matches$/.test(lines[0]))) return
+  const previous = searches.get(scope) ?? new Map()
+  searches.set(scope, previous)
+  const output = []
+  let file = ""
+  let matches = 0
+  let referenceSize = 0
+  let run = []
+  function flush() {
+    if (!run.length) return
+    const first = run[0].prior
+    const label = grep ? `lines ${run.map(r => r.number).join(",")}` :
+      `path rows ${run.map(r => r.prior.row).join(",")}`
+    const marker = `[talloc: ${label} unchanged; see ${part.name} ${first.id}]`
+    const original = run.map(r => r.line).join("\n")
+    if (run.length >= 4 && original.length - marker.length >= 512) {
+      output.push(marker)
+      matches += run.length
+      referenceSize += marker.length
+    } else output.push(...run.map(r => r.line))
+    run = []
+  }
+  for (let i = 0; i < lines.length; i++) {
+    let line = lines[i]
+    const match = grep && /^  Line (\d+): /.exec(line)
+    if (!line || line.startsWith("(Results are truncated:") || (grep && !match)) {
+      flush()
+      file = grep && line.endsWith(":") ? line : ""
+      output.push(line)
+      continue
+    }
+    if (grep && (!file || file.length > 2048)) {
+      flush()
+      output.push(line)
+      continue
+    }
+    // OpenCode's ripgrep preview can include the source line's own newline.
+    if (grep && lines[i + 1] === "") {
+      line += "\n"
+      i++
+    }
+    const key = file + "\n" + line
+    const prior = previous.get(key)
+    if (!prior || prior.id === part.id) {
+      flush()
+      output.push(line)
+      previous.set(key, { id: part.id, row: output.length })
+      continue
+    }
+    const last = run.at(-1)?.prior
+    if (last && last.id !== prior.id) flush()
+    run.push({ line, prior, number: match?.[1] })
+  }
+  flush()
+  if (!matches) return
+  const value = output.join("\n")
+  return { matches, removed: text.length - value.length, referenceSize,
+           part: { ...part, result: { ...part.result, value } } }
+}
+
 // Build edits only from the current request. The earliest full result stays
 // in place so that adding another call does not rewrite the cached prefix.
 function compactTools(messages) {
   if (messages.length > 2048) return []
-  const allowShell = !wantsFullOutput(messages)
+  const allowSummary = !wantsFullOutput(messages)
   const calls = new Map()
   const first = new Map()
   const terminal = new Map()
+  const searches = new Map()
   const files = new Map()
   const ids = new Set()
   const edits = []
@@ -234,14 +304,21 @@ function compactTools(messages) {
   for (const [index, message] of messages.entries()) {
     if (message.role !== "assistant" && message.role !== "tool") continue
     for (const [position, part] of message.content.entries()) {
-      if (part.name !== "read" && part.name !== "shell") continue
+      const search = part.name === "grep" || part.name === "glob"
+      if (part.name !== "read" && part.name !== "shell" && !search) continue
       if (!/^[\w.:-]{1,128}$/.test(part.id ?? "") || part.providerExecuted || part.namespace) continue
       if (part.type === "tool-call" && message.role === "assistant") {
         if (ids.has(part.id)) return []
         ids.add(part.id)
+        if (search) {
+          if (allowSummary && typeof part.input?.pattern === "string") {
+            calls.set(part.id, { search: part.name, scope: JSON.stringify([part.name, part.input.path ?? "."]) })
+          }
+          continue
+        }
         if (part.name === "shell") {
           const command = part.input?.command
-          if (!allowShell || typeof command !== "string" || part.input.background) continue
+          if (!allowSummary || typeof command !== "string" || part.input.background) continue
           const key = JSON.stringify(part.input)
           if (key.length > 2048) continue
           const pytest = /^(?:uv run )?(?:python3? -m )?pytest(?: |$)/.test(command) &&
@@ -258,6 +335,14 @@ function compactTools(messages) {
       const call = calls.get(part.id)
       const { key, path, shell } = call
       calls.delete(part.id)
+      if (search || call.search) {
+        if (part.name !== call.search || part.result.type !== "text" || typeof part.result.value !== "string") continue
+        remaining -= part.result.value.length
+        if (remaining < 0) return edits
+        const edit = compactSearch(part, call.scope, searches)
+        if (edit) edits.push({ index, position, ...edit })
+        continue
+      }
       if (shell || part.name === "shell") {
         if (!shell || part.name !== "shell") continue
         const { type, value } = part.result

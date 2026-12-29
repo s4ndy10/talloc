@@ -72,7 +72,7 @@ def main():
         before = count(tokenizer, case["requests"], "expanded")
         after = count(tokenizer, case["requests"], "body")
         saved = {key: before[key] - after[key] for key in before}
-        if case["scenario"].get("workflow") in {"navigation", "verbose", "terminal"}:
+        if case["scenario"].get("workflow") in {"navigation", "verbose", "terminal", "search"}:
             assert saved["full"] > 0 and saved["fresh"] > 0
         elif not case["scenario"].get("repeats"):
             assert before == after
@@ -80,7 +80,7 @@ def main():
         if verify and row.get("lines") == 100:
             row["lookup"] = {key: lookup(tokenizer, case, key) for key in ("expanded", "body")}
         rows.append(row)
-    assert len(rows) == (4 if workflows else 6)
+    assert len(rows) == (5 if workflows else 6)
     print(json.dumps({"tokenizer_sha256": MODEL, "llama_cpp": llama_cpp.__version__, "rows": rows}, indent=2))
 
 

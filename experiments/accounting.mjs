@@ -115,6 +115,35 @@ function expandRange(batch, index) {
     })
 }
 
+function expandSearch(batch, index) {
+  const restored = []
+  for (const line of batch[index].content.split("\n")) {
+    const marker = /^\[talloc: (lines|path rows) ([\d,]+) unchanged; see (grep|glob) ([\w.:-]+)\]$/.exec(line)
+    if (!marker) {
+      restored.push(line)
+      continue
+    }
+    const source = batch.slice(0, index).find(m => m.tool_call_id === marker[4])
+    assert(source)
+    const visible = source.content.split("\n")
+    if (marker[1] === "path rows") {
+      for (const n of marker[2].split(",")) restored.push(visible[Number(n) - 1])
+    } else {
+      const file = restored.findLast(s => !s.startsWith(" ") && s.endsWith(":"))
+      const start = visible.indexOf(file)
+      assert(start >= 0)
+      const rows = visible.slice(start + 1)
+      for (const n of marker[2].split(",")) {
+        const pos = rows.findIndex(s => s.startsWith(`  Line ${n}: `))
+        assert(pos >= 0)
+        restored.push(rows[pos])
+        if (rows[pos + 1] === "") restored.push("")
+      }
+    }
+  }
+  return restored.join("\n")
+}
+
 async function workflowTrials(client) {
   let cumulative = 0
   writeFileSync(join(directory, "inventory.txt"), fixture(150, "original"))
@@ -127,6 +156,10 @@ def test_limit(limit):
 `)
   const read = (offset, limit) => ["read", { path: "memory.py", offset, limit }]
   const run = command => ["shell", { command }]
+  writeFileSync(join(directory, "catalog.ts"), fixture(80, "catalog") + "\nexport const extra_entry = 1;\n")
+  for (let i = 0; i < 40; i++) writeFileSync(join(directory, `inventory_segment_${i}.csv`), "")
+  const grep = pattern => ["grep", { pattern, include: "catalog.ts" }]
+  const glob = pattern => ["glob", { pattern }]
   for (scenario of [
     { name: "navigation", actions: [read(1, 85), read(60, 115), read(135, 130), read(210, 100)] },
     { name: "quiet", actions: [run("pytest -q test_limits.py"), ["read", { path: "test_limits.py" }],
@@ -134,6 +167,7 @@ def test_limit(limit):
     { name: "verbose", actions: [run("pytest -v test_limits.py"), ["read", { path: "test_limits.py" }],
                                 run("pytest -q 'test_limits.py::test_limit[57]'")] },
     { name: "terminal", actions: Array.from({ length: 3 }, () => run("cat inventory.txt")) },
+    { name: "search", actions: [grep("catalog_"), grep("export const"), glob("*.csv"), glob("inventory*.csv")] },
   ]) {
     calls.length = deliveries.length = 0
     scenario.requests = []
@@ -148,6 +182,11 @@ def test_limit(limit):
       assert(results.every(m => m.content.includes("Read file memory.py")))
       assert(results.slice(1).every(m => m.content.includes("[talloc: lines ")))
       await verifyProfile("File reads")
+    } else if (scenario.name === "search") {
+      assert(results[1].content.includes("unchanged; see grep"), results.map(r => r.content.slice(0, 180)).join("\n"))
+      assert(results[1].content.includes("Line 81: export const extra_entry"))
+      assert(results[3].content.includes("unchanged; see glob"))
+      await verifyProfile("Repeated search matches:")
     } else if (scenario.name === "terminal") {
       assert(results[0].content.includes("original_149"))
       assert(results[1].content.includes(`output identical to shell call ${results[0].tool_call_id}`))
@@ -181,7 +220,7 @@ def test_limit(limit):
         for (const batch of deliveries) {
           const index = batch.findIndex(r => r.tool_call_id === p.id)
           if (index === -1) continue
-          const sent = expandRange(batch, index)
+          const sent = scenario.name === "search" ? expandSearch(batch, index) : expandRange(batch, index)
           if (scenario.name === "terminal" && index === 1) {
             assert.equal(sent, `[talloc: command ran again; output identical to shell call ${batch[0].tool_call_id}]`)
             assert.equal(batch[0].content, original)
@@ -204,7 +243,7 @@ def test_limit(limit):
     cumulative += withReplay - omitted
     const measured = execFileSync("python3", ["-c", `import json, sqlite3
 rows = sqlite3.connect("talloc/usage.sqlite3").execute("SELECT counters FROM context_profiles")
-print(sum(c.get("read", 0) + c.get("test", 0) + c.get("shell", 0) + c.get("talloc", 0) for c in (json.loads(row[0]) for row in rows)))`],
+print(sum(c.get("read", 0) + c.get("test", 0) + c.get("shell", 0) + c.get("search", 0) + c.get("talloc", 0) for c in (json.loads(row[0]) for row in rows)))`],
       { cwd: directory, encoding: "utf8" })
     assert.equal(Number(measured), cumulative)
     if (process.argv.includes("--measure")) {

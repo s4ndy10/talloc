@@ -110,6 +110,13 @@ This only changes outgoing context. The original reads remain in the session
 export. Talloc skips small overlaps, errors and media. Rerun `talloc init`
 once after upgrading to update an existing managed plugin.
 
+### Overlapping code searches
+
+When OpenCode searches file contents or filenames again, talloc can point
+back to repeated matches still visible to the model. It keeps new and
+changed matches, file headings, line numbers and notices about incomplete
+results. Ask for **all matches** to get the full search output.
+
 ### Repeated terminal output
 
 OpenCode runs every command. When a command with the same settings produces

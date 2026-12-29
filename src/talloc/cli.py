@@ -203,6 +203,9 @@ def show_profile(context):
     if context["shell_references"]:
         console.print(f"Repeated terminal results: {context['shell_references']:,} · "
                       f"~{profile.estimate(context['shell_removed']):,} input tokens omitted")
+    if context["search_matches"]:
+        console.print(f"Repeated search matches: {context['search_matches']:,} · "
+                      f"~{profile.estimate(context['search_removed']):,} input tokens omitted")
     console.print("Text estimates (4 characters/token), including replayed history. "
                   "Not billed usage or verified savings.")
 
