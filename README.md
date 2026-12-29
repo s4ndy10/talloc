@@ -10,6 +10,8 @@ See the [technical design](DESIGN.md) for the proposed workflow and milestones.
 **Local CLI alpha.** Requires Python 3.11+. Tested with OpenCode v2.4.4
 on Linux. No model API key needed.
 
+Track progress and release criteria in the [1.0 checklist](RELEASE.md).
+
 OpenCode is the first supported harness. Each adapter handles its own
 session detection and export format; `status` reports usage by harness.
 Other agents need verified adapters before automatic integration is possible.

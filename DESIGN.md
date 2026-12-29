@@ -240,7 +240,7 @@ Keep business logic in reusable services; CLI, hooks, dashboard and MCP are thin
 | M6 (week 6) | Benchmarks and RTK comparison | Reproducible quality and net-token results |
 | M7 (weeks 7–8) | Packaging, docs, second adapter if feasible | Clean-machine install and real-user smoke tests |
 
-Timeline is a planning estimate for a solo developer. Do not expand scope before the first end-to-end workflow works.
+Timeline is a planning estimate for a solo developer. The [release checklist](RELEASE.md) defines current 1.0 scope and evidence requirements; the milestones above are design options, not a release schedule.
 
 ## 16. Instructions for implementation agents
 
