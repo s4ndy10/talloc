@@ -42,13 +42,17 @@ completion markers and counters to the local collector. A failed import
 does not block the agent. A missed notification can leave stale totals;
 use manual sync to recover a supported history.
 
-## Snapshot result
+## Automatic memory refresh
 
 For the optional memory check use `--memory` instead of `--observer` in
-the SDK experiment above. Across four two-turn sessions, the mock provider
-received one project reference on each matching first request, none on the
-unrelated follow-up or title requests, and no additional model calls.
-The exported user prompt was unchanged. This checks delivery, not savings.
+the SDK experiment above. Setup runs once in an empty project. Across four
+two-turn sessions, the mock provider received the newly created `DESIGN.md`
+reference on each matching first request. In the two preset-title sessions
+the next prompt received only the edited version. Unrelated follow-ups
+and title requests received neither. The exported user prompt was unchanged,
+and there were no additional model calls. This checks delivery, not savings.
+
+## Snapshot result
 
 With permission, `examples/opencode_probe.py` reduced the current session
 export in memory to `tests/opencode_usage.json`. Its session row and 52

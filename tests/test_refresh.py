@@ -1,5 +1,7 @@
 import json
 import sqlite3
+import subprocess
+import sys
 
 import pytest
 
@@ -31,6 +33,19 @@ def test_fresh_project_updates_without_indexing_source_text(root):
     memory.refresh(root, tree=True)
     assert not memory.retrieve(root, "billing gateway")
     assert "payments_service.py" in memory.retrieve(root, "payments service")
+
+
+def test_collector_refreshes_map_after_turn(root):
+    (root / "invoice_service.py").touch()
+    usage = dict(input=10, output=1, reasoning=0, cache=dict(read=0, write=0))
+    payload = {
+        "info": dict(id="sample", location=dict(directory=str(root)), tokens=usage),
+        "messages": [dict(type="assistant", id="one", finish="stop", tokens=usage)],
+    }
+    subprocess.run([sys.executable, "-I", "-m", "talloc.collect"], cwd=root,
+                   input=json.dumps(payload), text=True, check=True, timeout=5)
+    assert "invoice_service.py" in memory.retrieve(root, "invoice service")
+    assert storage.summaries(root)["opencode"][0][0] == 1
 
 
 def test_upgrade_keeps_only_previously_approved_sources(root):

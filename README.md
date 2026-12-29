@@ -71,10 +71,20 @@ Credential detection is best effort. Documents must be UTF-8 and at most 512 KiB
 Prompt OpenCode normally. On a keyword match, talloc can include one quoted
 reference or matching file path (up to 640 UTF-8 bytes plus framing).
 Retrieval runs locally without a model call. Included text consumes input
-tokens; net savings have not been measured. Changed sources are skipped until
-you rerun `init`, which refreshes the map and retains eligible previously
-indexed custom sources. `disable --forget-memory`
-removes both plugins and clears the project's indexed passages.
+tokens; net savings have not been measured.
+
+**Memory updates as you work.** Before a supported prompt, talloc checks the
+approved documents and reindexes changed text. A new project can start empty:
+standard root documents (such as `README.md` or `design.md`) are picked up
+when created. Other documents require `--memory` before their text is used.
+The background collector checks the file tree after a successful usage sync
+and updates added, renamed and deleted paths. This is event-driven: there's
+no daemon watching your files while OpenCode is idle.
+
+Deleted, ignored, unsafe or stale sources are excluded from retrieval.
+`talloc disable --forget-memory` removes both plugins and clears the index.
+Existing installations retain their previous document approvals; rerun
+`talloc init` once to approve future standard root documents.
 
 ### Tracking and storage
 

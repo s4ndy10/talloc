@@ -150,6 +150,10 @@ def refresh(root: Path, *, tree: bool = False) -> None:
     changed = {}
     for name, previous in digests.items():
         digest, text = None, ""
+        # Most conventional document names won't exist. Avoid parsing ignore
+        # files repeatedly for absent root-level candidates.
+        if previous is None and "/" not in name and not (root / name).is_file():
+            continue
         if scanner.eligible(root, name):
             try:
                 digest, text = read_note(root, name)
@@ -228,6 +232,9 @@ def retrieve(root: Path, prompt: str) -> str:
 
 if __name__ == "__main__":
     try:
-        sys.stdout.write(retrieve(Path.cwd(), sys.stdin.read(4096)))
+        root = Path.cwd()
+        prompt = sys.stdin.read(4096)
+        refresh(root)
+        sys.stdout.write(retrieve(root, prompt))
     except (ValueError, OSError, sqlite3.Error, LookupError):
         pass  # Optional advice must never prevent a turn.

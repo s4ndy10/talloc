@@ -65,6 +65,8 @@ def database():
                         SELECT project, hex(randomblob(16)), json_group_object(source,digest)
                         FROM (SELECT DISTINCT project,source,digest FROM memory_items WHERE line>0)
                         GROUP BY project""")
+                    db.execute("""INSERT OR IGNORE INTO memory_watch
+                        SELECT project, hex(randomblob(16)), '{}' FROM memory_items GROUP BY project""")
                 db.execute("INSERT INTO schema_migrations VALUES (4)")
             yield db
     finally:

@@ -11,6 +11,7 @@ const directory = mkdtempSync(join(tmpdir(), "talloc-m0-"))
 const memory = process.argv.includes("--memory")
 const observe = memory || process.argv.includes("--observer")
 const reference = "The dashboard server must bind to localhost."
+const revised = "The dashboard server must use a Unix socket."
 const task = "Build the dashboard server."
 const deliveries = []
 const cli = (...args) => execFileSync("talloc", args, {
@@ -34,7 +35,10 @@ async function transport(input, init) {
   assert.equal(request.url, "https://fixture.invalid/v1/chat/completions")
   const body = await request.json()
   const title = JSON.stringify(body.messages).includes("Reply with only the title.")
-  if (memory) deliveries.push({ title, matches: JSON.stringify(body.messages).split(reference).length - 1 })
+  if (memory) {
+    const messages = JSON.stringify(body.messages)
+    deliveries.push({ title, matches: messages.split(reference).length - 1, revised: messages.includes(revised) })
+  }
   calls.push(title ? "title" : "assistant")
   // Distinct synthetic counters, deliberately unrelated to the historical gap.
   const [prompt_tokens, completion_tokens] = title ? [17, 3] : [101, 7]
@@ -58,8 +62,11 @@ async function trial(client, automatic, persist) {
     location: { directory }, model, title: automatic ? undefined : "Preset",
   })
   const api = client.experimental.session
+  if (memory) writeFileSync(join(directory, "DESIGN.md"), reference)
   for (let turn = 1; turn <= 2; turn++) {
-    await client.sessions.prompt({ sessionID, text: memory && turn === 1 ? task : "Say hello." })
+    const edit = memory && !automatic && turn === 2
+    if (edit) writeFileSync(join(directory, "DESIGN.md"), revised)
+    await client.sessions.prompt({ sessionID, text: memory && (turn === 1 || edit) ? task : "Say hello." })
     await api.wait({ sessionID })
     if (automatic && turn === 1) {
       // Naming is a background task. Session idle alone isn't a barrier.
@@ -79,9 +86,11 @@ async function trial(client, automatic, persist) {
     const data = await api.export({ sessionID })
     if (memory) {
       assert.equal(JSON.stringify(data.messages).includes(reference), false)
+      assert.equal(JSON.stringify(data.messages).includes(revised), false)
       assert.equal(data.messages.find(m => m.type === "user").text, task)
       assert.deepEqual(deliveries.filter(d => !d.title).map(d => d.matches), turn === 1 ? [1] : [1, 0])
       assert(!deliveries.some(d => d.title && d.matches))
+      assert.equal(deliveries.filter(d => d.revised).length, edit ? 1 : 0)
     }
     const probe = fileURLToPath(new URL("../examples/opencode_probe.py", import.meta.url))
     const result = JSON.parse(execFileSync("python3", [probe], {
@@ -107,7 +116,6 @@ async function trial(client, automatic, persist) {
 }
 
 try {
-  if (memory) writeFileSync(join(directory, "DESIGN.md"), reference)
   if (observe) cli("init", "-y")
   for (const persist of [true, false]) {
     const client = await OpenCode.create({

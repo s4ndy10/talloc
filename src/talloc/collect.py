@@ -5,7 +5,7 @@ import sqlite3
 import sys
 from pathlib import Path
 
-from . import opencode, storage
+from . import memory, opencode, storage
 
 
 def main() -> int:
@@ -16,6 +16,8 @@ def main() -> int:
         if not storage.database_path().is_file():
             return 1
         storage.save(root, sample)
+        # Commit accounting first. Discovery is best effort and runs off the prompt path.
+        memory.refresh(root, tree=True)
         return 0
     except (OSError, sqlite3.Error, LookupError, ValueError, TypeError, AttributeError, RecursionError):
         return 1

@@ -106,6 +106,8 @@ def init(yes: bool = typer.Option(False, "--yes", "-y", help="Confirm listed act
     console.print("Local memory: file paths" + (", " + ", ".join(documents) if documents else " only"))
     if auto_sync:
         console.print("OpenCode: install usage tracking and memory in .opencode/plugins/.")
+        console.print("Auto-refresh paths and selected documents, including future root README.md, "
+                      "DESIGN.md, AGENTS.md, CLAUDE.md, ARCHITECTURE.md and CONTRIBUTING.md.")
         console.print("Active sessions include earlier turns. Relevant paths or excerpts may reach your model.")
     else:
         console.print("Local memory only. No monitoring plugin will be installed.")
