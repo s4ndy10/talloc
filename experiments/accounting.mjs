@@ -9,7 +9,8 @@ import { OpenCode } from "@opencode/sdk"
 
 const directory = mkdtempSync(join(tmpdir(), "talloc-m0-"))
 const memory = process.argv.includes("--memory")
-const observe = memory || process.argv.includes("--observer")
+const loop = process.argv.includes("--loop")
+const observe = memory || loop || process.argv.includes("--observer")
 const reference = "The dashboard server must bind to localhost."
 const revised = "The dashboard server must use a Unix socket."
 const task = "Build the dashboard server."
@@ -34,6 +35,10 @@ async function transport(input, init) {
   const request = new Request(input, init)
   assert.equal(request.url, "https://fixture.invalid/v1/chat/completions")
   const body = await request.json()
+  if (loop) {
+    const advised = JSON.stringify(body.messages).includes("Three identical tool attempts")
+    if (advised) deliveries.push(calls.length + 1)
+  }
   const title = JSON.stringify(body.messages).includes("Reply with only the title.")
   if (memory) {
     const messages = JSON.stringify(body.messages)
@@ -51,7 +56,12 @@ async function transport(input, init) {
   const chunk = (delta, finish_reason, usage) => `data: ${JSON.stringify({
     ...base, object: "chat.completion.chunk", choices: [{ index: 0, delta, finish_reason }], usage,
   })}\n\n`
-  return new Response(chunk(message, null) + chunk({}, "stop", usage) + "data: [DONE]\n\n",
+  const fail = loop && calls.length <= 5
+  const delta = fail ? { role: "assistant", tool_calls: [{
+    index: 0, id: `attempt-${calls.length}`, type: "function",
+    function: { name: "read", arguments: JSON.stringify({ path: calls.length === 1 ? "other.txt" : "missing-file.txt" }) },
+  }] } : message
+  return new Response(chunk(delta, null) + chunk({}, fail ? "tool_calls" : "stop", usage) + "data: [DONE]\n\n",
     { headers: { "Content-Type": "text/event-stream" } })
 }
 
@@ -125,6 +135,19 @@ try {
       instructions: { claude: false },
     })
     try {
+      if (loop) {
+        calls.length = 0
+        deliveries.length = 0
+        const { id: sessionID } = await client.sessions.create({ location: { directory }, model, title: "Retry" })
+        await client.sessions.prompt({ sessionID, text: "Read the missing file." })
+        await client.experimental.session.wait({ sessionID })
+        assert.equal(calls.length, 6)
+        assert.deepEqual(deliveries, [5])
+        const data = await client.experimental.session.export({ sessionID })
+        assert(!JSON.stringify(data.messages).includes("Three identical tool attempts"))
+        console.log({ persist, attempts: 5, advisoryOnRequest: deliveries[0] })
+        continue
+      }
       await trial(client, false, persist)
       await trial(client, true, persist)
     } finally {

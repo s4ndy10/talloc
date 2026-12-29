@@ -52,6 +52,13 @@ the next prompt received only the edited version. Unrelated follow-ups
 and title requests received neither. The exported user prompt was unchanged,
 and there were no additional model calls. This checks delivery, not savings.
 
+## Repeated failure check
+
+Run the same SDK experiment with `--loop`. The mock provider issues a
+different read first, then repeats one failing read four times. Only request
+five should receive a hint, and no hint should appear in the session export.
+The experiment runs with event persistence both enabled and disabled.
+
 ## Snapshot result
 
 With permission, `examples/opencode_probe.py` reduced the current session

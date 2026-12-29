@@ -96,6 +96,16 @@ Deleted, ignored, unsafe or stale sources are excluded from retrieval.
 Existing installations retain their previous document approvals; rerun
 `talloc init` once to approve future standard root documents.
 
+### Repeated tool failures
+
+When OpenCode makes three consecutive identical tool calls with the same
+structured error in one turn, talloc adds a short suggestion to the next
+model request, at most once per turn. The agent decides whether to retry.
+Parallel calls, different inputs and ordinary text output (including failing
+test logs) do not trigger it. No extra model request is made. Talloc does
+not store tool inputs or errors. Rerun `talloc init` once to update an
+older managed memory plugin; locally modified plugins are left untouched.
+
 ### Tracking and storage
 
 The observer refreshes active sessions, including earlier turns, without
