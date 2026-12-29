@@ -8,6 +8,31 @@ GENERIC = set("""
     run running tests test error errors issue problem failing failed working work
 """.split())
 
+# A concrete replacement takes precedence over a project's usual default.
+VALUE = r"""(?:["'`][^"'`\n]+["'`]|[+-]?\d+(?:\.\d+)?(?:%|[a-z]+)?\b|(?:true|false|null|on|off|enabled|disabled)\b)"""
+ASSIGNMENT = re.compile(
+    rf"""\b(?:set|change|update|switch|override|configure|replace|make)\b
+         [^.!?\n]{{1,120}}?(?:\b(?:to|with|as|at)\s+|[:=]\s*){VALUE}""",
+    re.IGNORECASE | re.VERBOSE,
+)
+SOURCE = re.compile(
+    r"""(?<![\w./-])(?:\./)?([\w./-]+\.(?:md|rst|txt|json|ya?ml|toml|ini|csv))\b""",
+    re.IGNORECASE,
+)
+
+
+def self_contained(prompt: str) -> bool:
+    return bool(ASSIGNMENT.search(prompt))
+
+
+def requested_sources(prompt: str) -> set[str]:
+    """Do not substitute a different document when the user names their evidence."""
+    return {s.casefold() for s in SOURCE.findall(prompt)}
+
+
+def matches_source(path: str, sources: set[str]) -> bool:
+    return not sources or path.casefold() in sources or path.rsplit("/", 1)[-1].casefold() in sources
+
 
 def relevant(words: set[str], evidence: set[str]) -> bool:
     matches = words & evidence

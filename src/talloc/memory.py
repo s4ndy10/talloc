@@ -228,6 +228,9 @@ def stack_reference(db: sqlite3.Connection, project: int, root: Path, prompt: st
 
 
 def retrieve(root: Path, prompt: str) -> str:
+    if policy.self_contained(prompt):
+        return ""
+    sources = policy.requested_sources(prompt)
     words = terms(prompt[:4096])
     ask_stack = policy.stack_question(prompt)
     if not storage.database_path().exists():
@@ -244,13 +247,19 @@ def retrieve(root: Path, prompt: str) -> str:
         rows = db.execute("""SELECT source,digest,line,heading,passage FROM memory_items
             WHERE project=? AND line>0 AND memory_items MATCH ? ORDER BY rank LIMIT 12""",
                           (project, query)).fetchall()
-        paths = db.execute("""SELECT source,passage FROM memory_items
+        paths = [] if sources else db.execute("""SELECT source,passage FROM memory_items
             WHERE project=? AND line=0 AND memory_items MATCH ? ORDER BY rank LIMIT 12""",
                            (project, query)).fetchall()
     checked = {}
-    rows.sort(key=lambda row: len(words & terms(row[-1])), reverse=True)
+    best_score = 0
+    best = {}
     for source, digest, line, heading, passage in rows:
+        if not policy.matches_source(source, sources):
+            continue
         if not policy.relevant(words, terms(heading + " " + passage)) or not words & terms(passage):
+            continue
+        score = len(words & terms(passage))
+        if score < best_score:
             continue
         if passage.casefold() in prompt.casefold():
             continue
@@ -264,8 +273,16 @@ def retrieve(root: Path, prompt: str) -> str:
         if checked[source] != digest:
             continue
         excerpt = json.dumps({"source": f"{source}:{line}", "excerpt": passage}, ensure_ascii=False)
-        if len(excerpt.encode()) <= MAX_BYTES:
-            return excerpt
+        # Don't spend a full paragraph on two matching words. Stronger
+        # overlap or a named source earns a larger share of the byte cap.
+        budget = min(MAX_BYTES, 128 + 48 * score + (96 if sources else 0))
+        if len(excerpt.encode()) <= budget:
+            if score > best_score:
+                best_score = score
+                best.clear()
+            best.setdefault(passage, excerpt)
+    if best_score:
+        return next(iter(best.values())) if len(best) == 1 else ""
     candidates = []
     for source, searchable in paths:
         evidence = terms(searchable)
