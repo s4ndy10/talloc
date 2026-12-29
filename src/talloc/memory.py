@@ -1,4 +1,4 @@
-"""Local retrieval over explicitly approved project notes."""
+"""Local retrieval over a worktree map and approved project notes."""
 
 import hashlib
 import json
@@ -11,6 +11,8 @@ from . import storage
 
 MAX_BYTES = 640
 MAX_FILE = 512 * 1024
+DEFAULT_NOTES = {"readme.md", "design.md", "architecture.md", "agents.md",
+                 "claude.md", "contributing.md"}
 SECRET = re.compile(
     r"(?i)(?:-----BEGIN .*PRIVATE KEY|(?:password|secret|api[_-]?key|token)\s*[:=]"
     r"|bearer\s+\S+|sk-[\w-]{12,}|gh[pousr]_\w{12,}|github_pat_|AKIA[A-Z0-9]{16}"
@@ -20,14 +22,31 @@ STOP = set("the and for with from this that into our are you can please should w
            "build implement create make add fix update use using need want have what how".split())
 
 
+def sources(root: Path, paths: set[str], extra: list[str]) -> list[str]:
+    """Keep existing approvals on repeat setup, subject to current discovery rules."""
+    selected = {p for p in paths if p.casefold() in DEFAULT_NOTES}
+    if storage.database_path().is_file():
+        with sqlite3.connect(storage.database_path().as_uri() + "?mode=ro", uri=True) as db:
+            if db.execute("SELECT 1 FROM sqlite_master WHERE name='memory_items'").fetchone():
+                previous = db.execute("""SELECT DISTINCT source FROM memory_items
+                    WHERE project=(SELECT id FROM projects WHERE root=?) AND line>0""", (str(root),))
+                selected.update(name for name, in previous if name in paths)
+    for name in extra:
+        name = Path(name).as_posix()
+        if name not in paths:
+            raise ValueError("Custom memory files must be included by 'talloc scan --files'.")
+        selected.add(name)
+    return sorted(selected)
+
+
 def read_note(root: Path, name: str) -> tuple[str, str]:
     path = root / name
-    if (Path(name).is_absolute() or ".." in Path(name).parts or path.suffix.lower() != ".md"
+    if (Path(name).is_absolute() or ".." in Path(name).parts or path.suffix.lower() not in {".md", ".txt", ".rst"}
             or path.resolve() != path or not path.is_file() or path.stat().st_size > MAX_FILE
             or ".git" in path.relative_to(root).parts
             or any((root / p / ".git").exists() for p in Path(name).parents if p != Path("."))
             or len(name) > 160 or not name.isprintable() or SECRET.search(name)):
-        raise ValueError("Use a project-relative Markdown file up to 512 KiB, without symlinks.")
+        raise ValueError("Use a project-relative .md, .txt or .rst file up to 512 KiB, without symlinks.")
     data = path.read_bytes()
     text = data.decode("utf-8")
     if SECRET.search(text):
@@ -54,8 +73,16 @@ def passages(text: str):
                     yield number, heading, sentence
 
 
-def index(root: Path, files: list[str]) -> int:
-    notes = {name: read_note(root, name) for name in files}
+def index(root: Path, files: list[str], *, paths: set[str] | None = None,
+          skipped: list[str] | None = None) -> int:
+    notes = {}
+    for name in files:
+        try:
+            notes[name] = read_note(root, name)
+        except (ValueError, OSError):
+            if skipped is None:
+                raise
+            skipped.append(name)
     with storage.database() as db:
         project = storage.project_id(db, root)
         db.execute("""CREATE VIRTUAL TABLE IF NOT EXISTS memory_items USING fts5(
@@ -65,7 +92,13 @@ def index(root: Path, files: list[str]) -> int:
         for name, (digest, text) in notes.items():
             db.executemany("INSERT INTO memory_items VALUES(?,?,?,?,?,?)",
                            ((project, name, digest, *row) for row in passages(text)))
-        return db.execute("SELECT count(*) FROM memory_items WHERE project=?", (project,)).fetchone()[0]
+        count = db.execute("SELECT count(*) FROM memory_items WHERE project=?", (project,)).fetchone()[0]
+        # A zero line marks a path-only entry, never a source-code excerpt.
+        if paths:
+            db.executemany("INSERT INTO memory_items VALUES(?,?,NULL,0,'',?)",
+                           ((project, path, path.replace("_", " ")) for path in sorted(paths)
+                            if len(path) <= 240 and not SECRET.search(path)))
+        return count
 
 
 def terms(text: str) -> set[str]:
@@ -80,9 +113,13 @@ def retrieve(root: Path, prompt: str) -> str:
     with sqlite3.connect(storage.database_path().as_uri() + "?mode=ro", uri=True, timeout=0.05) as db:
         if not db.execute("SELECT 1 FROM sqlite_master WHERE name='memory_items'").fetchone():
             return ""
+        project = storage.project_id(db, root)
         rows = db.execute("""SELECT source,digest,line,heading,passage FROM memory_items
-            WHERE project=? AND memory_items MATCH ? ORDER BY rank LIMIT 12""",
-                          (storage.project_id(db, root), query)).fetchall()
+            WHERE project=? AND line>0 AND memory_items MATCH ? ORDER BY rank LIMIT 12""",
+                          (project, query)).fetchall()
+        paths = db.execute("""SELECT source,passage FROM memory_items
+            WHERE project=? AND line=0 AND memory_items MATCH ? ORDER BY rank LIMIT 12""",
+                           (project, query)).fetchall()
     checked = {}
     rows.sort(key=lambda row: len(words & terms(row[-1])), reverse=True)
     for source, digest, line, heading, passage in rows:
@@ -91,12 +128,24 @@ def retrieve(root: Path, prompt: str) -> str:
         if passage.casefold() in prompt.casefold():
             continue
         if source not in checked:
-            checked[source] = read_note(root, source)[0]
+            try:
+                checked[source] = read_note(root, source)[0]
+            except (OSError, ValueError):
+                checked[source] = None
         if checked[source] != digest:
             continue
         excerpt = json.dumps({"source": f"{source}:{line}", "excerpt": passage}, ensure_ascii=False)
         if len(excerpt.encode()) <= MAX_BYTES:
             return excerpt
+    for source, searchable in paths:
+        if len(words & terms(searchable)) < 2 or source in prompt:
+            continue
+        path = root / source
+        if not path.is_relative_to(root) or path.resolve() != path or not path.is_file():
+            continue
+        reference = json.dumps({"source": "project file map", "excerpt": source}, ensure_ascii=False)
+        if len(reference.encode()) <= MAX_BYTES:
+            return reference
     return ""
 
 

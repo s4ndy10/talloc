@@ -6,6 +6,7 @@ from typer.testing import CliRunner
 
 from talloc import memory, storage
 from talloc.cli import app
+from talloc.discovery.scanner import scan
 
 
 @pytest.fixture
@@ -37,6 +38,38 @@ def test_scoped_retrieval_and_staleness(project):
     assert "socket" in memory.retrieve(project, prompt)
     memory.index(project, [])
     assert not memory.retrieve(project, prompt)
+
+
+def test_default_memory_and_persistent_custom_sources(project):
+    (project / "README.md").write_text("Dashboard requests require a session cookie.")
+    (project / "agents.md").write_text("Run unit tests before submitting changes.")
+    (project / "DESIGN.md").write_text("password=unsafe-example")
+    (project / ".gitignore").write_text("CLAUDE.md\n")
+    (project / "CLAUDE.md").write_text("Do not include this document.")
+    (project / "notes.txt").write_text("Billing retries must use exponential backoff.")
+    paths = {f.path for f in scan(project).files}
+    notes = memory.sources(project, paths, ["notes.txt"])
+    assert set(notes) == {"agents.md", "README.md", "DESIGN.md", "notes.txt"}
+    skipped = []
+    memory.index(project, notes, paths=paths, skipped=skipped)
+    assert skipped == ["DESIGN.md"]
+    assert "notes.txt" in memory.sources(project, paths, [])
+    assert "exponential" in memory.retrieve(project, "billing retries")
+    assert not memory.retrieve(project, "unsafe example")
+    with pytest.raises(ValueError):
+        memory.sources(project, paths, ["CLAUDE.md"])
+
+
+def test_structure_only_memory_without_docs(project):
+    source = project / "src" / "payment_gateway.py"
+    source.parent.mkdir()
+    source.write_text("this source text must never be indexed")
+    paths = {f.path for f in scan(project).files}
+    memory.index(project, [], paths=paths)
+    assert json.loads(memory.retrieve(project, "fix payment gateway"))["excerpt"] == "src/payment_gateway.py"
+    assert not memory.retrieve(project, "source text")
+    source.unlink()
+    assert not memory.retrieve(project, "payment gateway")
 
 
 def test_unsafe_notes_rejected_before_storage(project):
