@@ -25,7 +25,14 @@ for await (const line of createInterface({ input: process.stdin })) {
   }
   const context = [...messages]
   await hooks.context({ sessionID, messages: context })
-  const hint = context.find(m => !messages.includes(m))
-  console.log(JSON.stringify(hint?.content[0].text ?? ""))
+  const hint = context.find(m => m.role === "user" && !messages.includes(m))
+  const replacements = {}
+  for (const [index, m] of context.entries()) {
+    if (m.role === "tool" && !messages.includes(m)) {
+      // Fixture history has one extra system message before the prompt.
+      replacements[index + 1] = m.content[0].result.value
+    }
+  }
+  console.log(JSON.stringify({ hint: hint?.content[0].text ?? "", replacements }))
 }
 cleanup()

@@ -108,6 +108,7 @@ def init(yes: bool = typer.Option(False, "--yes", "-y", help="Confirm listed act
     if auto_sync:
         console.print("OpenCode: install usage tracking and memory in .opencode/plugins/.")
         console.print("Suggest a different approach after three identical tool errors.")
+        console.print("Replace large exact repeat reads with references in model context.")
         console.print("Auto-refresh paths and selected documents, including future root README.md, "
                       "DESIGN.md, AGENTS.md, CLAUDE.md, ARCHITECTURE.md and CONTRIBUTING.md.")
         console.print("Active sessions include earlier turns. Relevant paths or excerpts may reach your model.")

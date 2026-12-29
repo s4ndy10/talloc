@@ -10,7 +10,8 @@ import { OpenCode } from "@opencode/sdk"
 const directory = mkdtempSync(join(tmpdir(), "talloc-m0-"))
 const memory = process.argv.includes("--memory")
 const loop = process.argv.includes("--loop")
-const observe = memory || loop || process.argv.includes("--observer")
+const reads = process.argv.includes("--reads")
+const observe = reads || memory || loop || process.argv.includes("--observer")
 const reference = "The dashboard server must bind to localhost."
 const revised = "The dashboard server must use a Unix socket."
 const task = "Build the dashboard server."
@@ -19,6 +20,7 @@ const cli = (...args) => execFileSync("talloc", args, {
   cwd: directory, encoding: "utf8", env: { PATH: process.env.PATH, XDG_DATA_HOME: directory },
 })
 const calls = []
+let scenario
 const model = { providerID: "mock", id: "fixture" }
 const config = {
   model: "mock/fixture",
@@ -35,6 +37,12 @@ async function transport(input, init) {
   const request = new Request(input, init)
   assert.equal(request.url, "https://fixture.invalid/v1/chat/completions")
   const body = await request.json()
+  if (reads) {
+    deliveries.push(body)
+    if (scenario.change && calls.length === 1) {
+      writeFileSync(join(directory, "sample.txt"), fixture(scenario.lines, "updated"))
+    }
+  }
   if (loop) {
     const advised = JSON.stringify(body.messages).includes("Three identical tool attempts")
     if (advised) deliveries.push(calls.length + 1)
@@ -56,13 +64,65 @@ async function transport(input, init) {
   const chunk = (delta, finish_reason, usage) => `data: ${JSON.stringify({
     ...base, object: "chat.completion.chunk", choices: [{ index: 0, delta, finish_reason }], usage,
   })}\n\n`
-  const fail = loop && calls.length <= 5
-  const delta = fail ? { role: "assistant", tool_calls: [{
+  const useTool = (loop && calls.length <= 5) || (reads && calls.length <= scenario.count)
+  const path = reads ? "sample.txt" : calls.length === 1 ? "other.txt" : "missing-file.txt"
+  const delta = useTool ? { role: "assistant", tool_calls: [{
     index: 0, id: `attempt-${calls.length}`, type: "function",
-    function: { name: "read", arguments: JSON.stringify({ path: calls.length === 1 ? "other.txt" : "missing-file.txt" }) },
+    function: { name: "read", arguments: JSON.stringify({ path }) },
   }] } : message
-  return new Response(chunk(delta, null) + chunk({}, fail ? "tool_calls" : "stop", usage) + "data: [DONE]\n\n",
+  return new Response(chunk(delta, null) + chunk({}, useTool ? "tool_calls" : "stop", usage) + "data: [DONE]\n\n",
     { headers: { "Content-Type": "text/event-stream" } })
+}
+
+function fixture(lines, version) {
+  return Array.from({ length: lines }, (_, i) =>
+    `export const ${version}_${i} = { retries: ${i % 5}, timeout: ${i * 11} };`).join("\n")
+}
+
+async function readTrials(client, persist) {
+  for (scenario of [
+    { lines: 20, count: 3, repeats: 0 },
+    { lines: 300, count: 1, repeats: 0 },
+    { lines: 300, count: 2, change: true, repeats: 0 },
+    { lines: 100, count: 3, repeats: 2 },
+    { lines: 300, count: 3, repeats: 2 },
+    { lines: 800, count: 3, repeats: 2 },
+  ]) {
+    calls.length = deliveries.length = 0
+    writeFileSync(join(directory, "sample.txt"), fixture(scenario.lines, "original"))
+    const { id: sessionID } = await client.sessions.create({ location: { directory }, model, title: "Reads" })
+    await client.sessions.prompt({ sessionID, text: "Inspect the sample." })
+    await client.experimental.session.wait({ sessionID })
+    assert.equal(calls.length, scenario.count + 1)
+    const data = await client.experimental.session.export({ sessionID })
+    const stored = JSON.stringify(data.messages)
+    assert(!stored.includes("[talloc:"))
+    assert.equal(stored.split("original_0 =").length - 1, scenario.change ? 1 : scenario.count)
+    if (scenario.change) assert(stored.includes("updated_0 ="))
+    const requests = deliveries.map((body, i) => {
+      const expanded = structuredClone(body)
+      const results = expanded.messages.filter(m => m.role === "tool")
+      assert.equal(results.length, i)
+      let references = 0
+      for (const [j, result] of results.entries()) {
+        const version = scenario.change && j ? "updated" : "original"
+        if (result.content.startsWith("[talloc:")) {
+          assert(result.content.includes(results[0].tool_call_id))
+          result.content = results[0].content
+          references++
+        }
+        assert(result.content.includes(`${version}_${scenario.lines - 1} =`))
+        assert(stored.includes(JSON.stringify(result.content).slice(1, -1)))
+      }
+      assert.equal(references, scenario.repeats ? Math.max(0, i - 1) : 0)
+      return { expanded, body }
+    })
+    if (persist && process.argv.includes("--measure")) {
+      console.log(JSON.stringify({ scenario, requests }))
+    } else {
+      console.error({ persist, ...scenario })
+    }
+  }
 }
 
 async function trial(client, automatic, persist) {
@@ -135,6 +195,10 @@ try {
       instructions: { claude: false },
     })
     try {
+      if (reads) {
+        await readTrials(client, persist)
+        continue
+      }
       if (loop) {
         calls.length = 0
         deliveries.length = 0
@@ -154,7 +218,7 @@ try {
       await client.close()
     }
   }
-  if (observe) console.log(cli("disable"))
+  if (observe) console.error(cli("disable"))
 } finally {
   rmSync(directory, { recursive: true, force: true })
 }

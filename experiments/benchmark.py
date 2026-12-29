@@ -94,14 +94,19 @@ def trial(model, grammar, root, task, seed, enabled, files, tasks):
                 before = time.monotonic()
                 worker.stdin.write(json.dumps(event) + "\n")
                 worker.stdin.flush()
-                hint = json.loads(worker.stdout.readline())
+                intervention = json.loads(worker.stdout.readline())
+                hint = intervention["hint"]
+                for index, text in intervention["replacements"].items():
+                    messages[int(index)] = {"role": "user", "content": text}
                 row["hook_ms"] += round(1000 * (time.monotonic() - before))
                 if hint:
                     row["hints"] += 1
                     messages.insert(-1 if step == 0 else len(messages), {"role": "user", "content": hint})
             tokens = encode(model, messages)
             if hint:
-                row["hint_tokens"] += len(tokens) - len(encode(model, history))
+                without_hint = messages.copy()
+                without_hint.pop(-2 if step == 0 else -1)
+                row["hint_tokens"] += len(tokens) - len(encode(model, without_hint))
             model.reset()
             result = model.create_completion(tokens, seed=seed + step, temperature=0.2, max_tokens=48,
                                              grammar=grammar, stop=["\n", "<|im_end|>"])

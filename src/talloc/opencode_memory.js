@@ -3,6 +3,47 @@ import { spawn } from "node:child_process"
 
 const { root, python, dataHome } = TALLOC_SETTINGS
 
+// Build edits only from the current request. The earliest full result stays
+// in place so that adding another call does not rewrite the cached prefix.
+function duplicateReads(messages) {
+  if (messages.length > 2048) return []
+  const calls = new Map()
+  const first = new Map()
+  const edits = []
+  let remaining = 4 * 1024 * 1024
+  for (const [index, message] of messages.entries()) {
+    if (message.role !== "assistant" && message.role !== "tool") continue
+    for (const [position, part] of message.content.entries()) {
+      if (part.name !== "read" || !part.id || part.providerExecuted || part.namespace) continue
+      if (part.type === "tool-call" && message.role === "assistant") {
+        if (typeof part.input?.path !== "string") continue
+        const key = JSON.stringify(part.input)
+        if (key.length <= 2048) calls.set(part.id, key)
+        continue
+      }
+      if (message.role !== "tool" || part.type !== "tool-result" || !calls.has(part.id)) continue
+      const key = calls.get(part.id)
+      calls.delete(part.id)
+      const text = part.result.value
+      if (part.result.type !== "text" || typeof text !== "string" || text.length < 4096) {
+        first.delete(key)
+        continue
+      }
+      remaining -= text.length
+      if (remaining < 0) return edits
+      const original = first.get(key)
+      if (!original || original.text !== text) {
+        first.set(key, { id: part.id, text })
+        continue
+      }
+      if (part.id === original.id || !/^[\w.:-]{1,128}$/.test(original.id)) continue
+      const value = `[talloc: identical read; full text in earlier tool call ${original.id}]`
+      edits.push({ index, position, part: { ...part, result: { ...part.result, value } } })
+    }
+  }
+  return edits
+}
+
 // Compare the last three sequential attempts within this user turn. Never
 // retain tool input/output, or infer failure from words in successful output.
 function repeatedFailure(messages) {
@@ -62,6 +103,22 @@ export default {
     })
     await ctx.session.hook("context", async ({ sessionID, messages }) => {
       const turn = turns.get(sessionID)
+      try {
+        const edits = duplicateReads(messages)
+        if (edits.length) {
+          const signal = AbortSignal.timeout(150)
+          const info = await ctx.session.get({ sessionID }, { signal })
+          if (info.location.directory !== root || info.fork || info.parentID || signal.aborted) return
+          for (const { index, position, part } of edits) {
+            const message = messages[index]
+            const content = [...message.content]
+            content[position] = part
+            messages[index] = { ...message, content }
+          }
+        }
+      } catch {
+        // Unsupported message shapes pass through.
+      }
       if (turn && messages.at(-1)?.role === "tool") {
         try {
           if (!repeatedFailure(messages)) return

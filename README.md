@@ -101,6 +101,17 @@ Deleted, ignored, unsafe or stale sources are excluded from retrieval.
 Existing installations retain their previous document approvals; rerun
 `talloc init` once to approve future standard root documents.
 
+### Large repeated reads
+
+OpenCode still runs every read. When it would send the same input and
+identical plain-text result again, talloc keeps the first result in full
+and replaces the repeat with a short reference to that tool call. This only
+affects outgoing context. The original read remains in the session export.
+It skips small results (under 4,096 JavaScript string units), errors, media
+and changed content. The check uses only the current request and stops at
+2,048 messages or a four-million-unit inspection budget. Rerun `talloc init`
+once to upgrade a previous managed plugin.
+
 ### Repeated tool failures
 
 When OpenCode makes three consecutive identical tool calls with the same
