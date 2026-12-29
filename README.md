@@ -110,6 +110,14 @@ This only changes outgoing context. The original reads remain in the session
 export. Talloc skips small overlaps, errors and media. Rerun `talloc init`
 once after upgrading to update an existing managed plugin.
 
+### Verbose pytest output
+
+For long pytest reports, talloc replaces individual `PASSED` rows with
+one count in the model's context. Failures, warnings, tracebacks, skipped
+tests, totals and exit status stay visible. The session keeps the full log.
+Ask OpenCode for **full output** to keep individual test names visible.
+Short, incomplete or unfamiliar reports pass through unchanged.
+
 ### Repeated tool failures
 
 When OpenCode makes three consecutive identical tool calls with the same

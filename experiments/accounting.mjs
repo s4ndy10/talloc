@@ -146,7 +146,12 @@ def test_limit(limit):
     } else {
       assert(results[0].content.includes("99 passed"), results[0].content.slice(-500))
       assert(results[2].content.includes("invalid queue limit"))
-      await verifyProfile("Test output")
+      if (scenario.name === "verbose") {
+        assert(results[0].content.includes("[talloc: 99 passing test names omitted"))
+        assert(results[0].content.includes("test_limit[57] FAILED"))
+        assert(results[0].content.includes("Exit code: 1"))
+        await verifyProfile("Passing test lines folded: 297")
+      } else await verifyProfile("Test output")
     }
     // Independently count actual model-facing tool text, with and without replay.
     const units = batch => batch.reduce((sum, m) => sum + m.content.length, 0)
@@ -157,12 +162,22 @@ def test_limit(limit):
     // The compatible provider inserts a newline between output and exit
     // status. Compare only actual text parts, excluding that wire framing.
     const lengths = new Map()
+    const originals = new Map()
     for (const m of data.messages.filter(m => m.type === "assistant")) {
       for (const p of m.content.filter(p => p.type === "tool")) {
         const parts = p.state.content.map(c => c.text)
+        const original = parts.join("\n")
+        originals.set(p.id, original)
         for (const batch of deliveries) {
           const index = batch.findIndex(r => r.tool_call_id === p.id)
-          if (index !== -1) assert.equal(expandRange(batch, index), parts.join("\n"))
+          if (index === -1) continue
+          const sent = expandRange(batch, index)
+          if (scenario.name === "verbose" && index === 0) {
+            const lines = original.split("\n")
+            const diagnostics = lines.filter(line => !/^test_limits\.py::test_limit\[\d+\] PASSED /.test(line))
+            assert.equal(lines.length - diagnostics.length, 99)
+            assert.equal(sent.replace(/^\[talloc: 99 passing test names omitted; .+\]\n/m, ""), diagnostics.join("\n"))
+          } else assert.equal(sent, original)
         }
         lengths.set(p.id, parts.join("").length)
       }
@@ -172,7 +187,7 @@ def test_limit(limit):
     const estimated = Object.values(report.sources).reduce((sum, source) => sum + source.output, 0)
     assert(Math.abs(estimated - once / 4) <= results.length / 2)
     const omitted = deliveries.flat().reduce((sum, m) =>
-      sum + (m.content.includes("[talloc: lines ") ? lengths.get(m.tool_call_id) - m.content.length : 0), 0)
+      sum + originals.get(m.tool_call_id).length - m.content.length, 0)
     cumulative += withReplay - omitted
     const measured = execFileSync("python3", ["-c", `import json, sqlite3
 rows = sqlite3.connect("talloc/usage.sqlite3").execute("SELECT counters FROM context_profiles")
@@ -180,6 +195,11 @@ print(sum(c.get("read", 0) + c.get("test", 0) + c.get("talloc", 0) for c in (jso
       { cwd: directory, encoding: "utf8" })
     assert.equal(Number(measured), cumulative)
     if (process.argv.includes("--measure")) {
+      for (const { expanded } of scenario.requests) {
+        for (const m of expanded.messages) {
+          if (m.role === "tool") m.content = originals.get(m.tool_call_id)
+        }
+      }
       console.log(JSON.stringify({ scenario: { workflow: scenario.name }, requests: scenario.requests }))
     } else {
       console.log(JSON.stringify({ workflow: scenario.name, onceUnits: once,

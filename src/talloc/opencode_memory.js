@@ -61,8 +61,13 @@ function measure(messages, injected, edits) {
     if (message.role === "user") previousError = undefined
   }
   for (const edit of edits) {
-    add("references", 1)
-    add("removed", edit.removed)
+    if (edit.part.name === "shell") {
+      add("pass_lines", edit.passed)
+      add("test_removed", edit.removed)
+    } else {
+      add("references", 1)
+      add("removed", edit.removed)
+    }
   }
   return counts
 }
@@ -153,10 +158,50 @@ function compactRange(text, path, id, files) {
   return { value: header[0] + output.join("\n"), referenceSize }
 }
 
+// Only fold standard progress rows in a complete pytest run. Never filter
+// the traceback, captured output, warnings, summary or separate exit status.
+function compactPytest(part, text) {
+  if (text.length < 512 || !/^=+ test session starts =+\r?\nplatform .*pytest-/.test(text)) return
+  const lines = text.split("\n")
+  const summary = lines.findLastIndex(line => /^=+ .* in [\d.]+s .*?=+\r?$/.test(line))
+  if (summary < 0) return
+  const total = Number(/\b(\d+) passed\b/.exec(lines[summary])?.[1])
+  if (!total) return
+  const kept = []
+  let passed = 0
+  let progress = true
+  let insert
+  for (const line of lines) {
+    if (kept.length && /^={3,}/.test(line)) progress = false
+    if (progress && /^\S+\.py::\S+ PASSED +\[ *\d{1,3}%\] *\r?$/.test(line)) {
+      insert ??= kept.length
+      passed++
+    } else kept.push(line)
+  }
+  if (passed < 8 || passed !== total) return
+  const marker = `[talloc: ${passed} passing test names omitted; full output in session history]`
+  kept.splice(insert, 0, marker)
+  const value = kept.join("\n")
+  const removed = text.length - value.length
+  if (removed < 512) return
+  const result = part.result
+  const updated = result.type === "text" ? value :
+    [{ ...result.value[0], text: value }, ...result.value.slice(1)]
+  return { passed, removed, referenceSize: marker.length,
+           part: { ...part, result: { ...result, value: updated } } }
+}
+
+function wantsFullOutput(messages) {
+  const request = messages.findLast(m => m.role === "user")
+  return !request || request.content.some(p => p.type === "text" &&
+    /\b(?:full|raw|verbose|verbatim|unfiltered|unabridged|complete|exact|every|individual|list|which|names?|passed|passing|(?:show|print|include|display) all)\b/i.test(p.text))
+}
+
 // Build edits only from the current request. The earliest full result stays
 // in place so that adding another call does not rewrite the cached prefix.
-function duplicateReads(messages) {
+function compactTools(messages) {
   if (messages.length > 2048) return []
+  const allowTestSummary = !wantsFullOutput(messages)
   const calls = new Map()
   const first = new Map()
   const files = new Map()
@@ -166,18 +211,40 @@ function duplicateReads(messages) {
   for (const [index, message] of messages.entries()) {
     if (message.role !== "assistant" && message.role !== "tool") continue
     for (const [position, part] of message.content.entries()) {
-      if (part.name !== "read" || !/^[\w.:-]{1,128}$/.test(part.id ?? "") || part.providerExecuted || part.namespace) continue
+      if (part.name !== "read" && part.name !== "shell") continue
+      if (!/^[\w.:-]{1,128}$/.test(part.id ?? "") || part.providerExecuted || part.namespace) continue
       if (part.type === "tool-call" && message.role === "assistant") {
         if (ids.has(part.id)) return []
         ids.add(part.id)
+        if (part.name === "shell") {
+          const command = part.input?.command
+          if (allowTestSummary && typeof command === "string" &&
+              /^(?:uv run )?(?:python3? -m )?pytest(?: |$)/.test(command) &&
+              !/[;&|<>\n`$]/.test(command) && !/ (?:-s\b|--capture=no\b)/.test(command)) {
+            calls.set(part.id, { shell: true })
+          }
+          continue
+        }
         if (typeof part.input?.path !== "string") continue
         const key = JSON.stringify(part.input)
         if (key.length <= 2048) calls.set(part.id, { key, path: part.input.path })
         continue
       }
       if (message.role !== "tool" || part.type !== "tool-result" || !calls.has(part.id)) continue
-      const { key, path } = calls.get(part.id)
+      const { key, path, shell } = calls.get(part.id)
       calls.delete(part.id)
+      if (shell || part.name === "shell") {
+        if (!shell || part.name !== "shell") continue
+        const { type, value } = part.result
+        const output = type === "text" ? value :
+          type === "content" && value[0]?.type === "text" ? value[0].text : null
+        if (typeof output !== "string") continue
+        remaining -= output.length
+        if (remaining < 0) return edits
+        const edit = compactPytest(part, output)
+        if (edit) edits.push({ index, position, ...edit })
+        continue
+      }
       const text = part.result.value
       if (part.result.type !== "text" || typeof text !== "string") {
         first.delete(key)
@@ -267,7 +334,7 @@ export default {
     async function assist({ sessionID, messages }, applied) {
       const turn = turns.get(sessionID)
       try {
-        const edits = duplicateReads(messages)
+        const edits = compactTools(messages)
         if (edits.length) {
           const signal = AbortSignal.timeout(150)
           const info = await ctx.session.get({ sessionID }, { signal })

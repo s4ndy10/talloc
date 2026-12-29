@@ -16,7 +16,8 @@ SOURCES = {
     "system": "System text", "talloc": "Talloc hints & references",
 }
 # Overlapping diagnostics must never be summed into the source breakdown.
-METRICS = {"errors", "error_text", "removed", "references", "unsupported", "retries", "large"}
+METRICS = {"errors", "error_text", "removed", "references", "unsupported", "retries", "large",
+           "pass_lines", "test_removed"}
 
 
 def save(root: Path, payload: dict) -> None:

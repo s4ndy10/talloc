@@ -197,6 +197,9 @@ def show_profile(context):
     if context["references"]:
         console.print(f"Repeat read references: {context['references']:,} · "
                       f"~{profile.estimate(context['removed']):,} input tokens omitted")
+    if context["pass_lines"]:
+        console.print(f"Passing test lines folded: {context['pass_lines']:,} · "
+                      f"~{profile.estimate(context['test_removed']):,} input tokens omitted")
     console.print("Text estimates (4 characters/token), including replayed history. "
                   "Not billed usage or verified savings.")
 

@@ -122,10 +122,22 @@ Excluding reused prefixes it fell from 13,410 to 11,579. Both pytest
 controls were unchanged. Actions were scripted: this does not establish
 end-to-end task savings or meet the release gate.
 
-For pytest, distinguish process
-exit from tool completion: the shell tool completed normally with exit 1.
-Preserve the failing case, traceback, warnings, counts and exit status.
-Verify with paired tasks, including retries and retrieval of omitted detail.
+### Verbose pytest output
+
+The same `--workflows` benchmark also checks a real pytest run with one
+failure and 99 passing tests. It compares every line other than the passing
+rows and the new marker against the original export, including the failing
+case, traceback and exit code 1. Standard pytest reports must have at least
+eight matching pass rows, a matching summary count and a net reduction of
+at least 512 UTF-16 units. Run `PATH="$PWD/.venv/bin:$PATH" bun --no-install
+experiments/pytest-output.mjs` for warnings, all-passing runs, full output
+requests and unsupported formats.
+
+On this scripted workflow, the pinned tokenizer counted 32,421 input tokens
+with original results and 26,562 with passing rows folded (18.1% fewer).
+Excluding shared prefixes, the proxy fell from 8,902 to 6,949. Quiet
+pytest output was unchanged. This measures input volume, not whether an
+agent can fix the failure or how many retries it needs.
 
 ## What counts as a material improvement?
 

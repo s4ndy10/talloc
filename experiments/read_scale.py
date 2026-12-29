@@ -72,7 +72,7 @@ def main():
         before = count(tokenizer, case["requests"], "expanded")
         after = count(tokenizer, case["requests"], "body")
         saved = {key: before[key] - after[key] for key in before}
-        if case["scenario"].get("workflow") == "navigation":
+        if case["scenario"].get("workflow") in {"navigation", "verbose"}:
             assert saved["full"] > 0 and saved["fresh"] > 0
         elif not case["scenario"].get("repeats"):
             assert before == after
