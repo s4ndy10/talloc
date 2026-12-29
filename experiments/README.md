@@ -83,7 +83,7 @@ From the checkout after `uv sync --locked` and `npm ci --prefix experiments`:
 env -i PATH="$PWD/.venv/bin:$PATH" HOME="$(mktemp -d)" timeout 45 bun --no-install experiments/accounting.mjs --workflows
 ```
 
-Three scripted OpenCode SDK sessions use actual file reads and pytest
+Four scripted OpenCode SDK sessions use actual file reads and shell
 commands in a temporary directory. The transport scripts the actions; no
 model decides what to do. The harness checks the session export against
 outgoing tool content and compares the profiler's cumulative read and test
@@ -121,6 +121,20 @@ tool schemas, the input proxy fell from 48,696 to 45,624 tokens (6.3%).
 Excluding reused prefixes it fell from 13,410 to 11,579. Both pytest
 controls were unchanged. Actions were scripted: this does not establish
 end-to-end task savings or meet the release gate.
+
+### Repeated terminal output
+
+The terminal workflow runs `cat inventory.txt` three times and changes the
+file before the last call. The harness verifies that the second result
+references an identical, visible first result, that the third result contains
+the changed text and that all original outputs remain in the export.
+The `--workflows` tokenizer check counted 45,765 vs 39,026 input tokens
+(14.7% fewer), or 16,612 vs 13,241 excluding reused prefixes. This measures
+a scripted repeat, not a typical session or a provider bill.
+
+`experiments/pytest-output.mjs` also checks different directories, missing
+history, mixed output, errors and full-output requests. Only plain terminal
+results of at least 1,024 UTF-16 units qualify for deduplication.
 
 ### Verbose pytest output
 

@@ -28,6 +28,21 @@ async function render(value, prompt = "Run all tests", command = "uv run pytest 
   return messages[2].content[0].result.value
 }
 
+async function repeat(results, options = {}, prompt = "Inspect the project") {
+  const messages = [{ role: "user", content: [{ type: "text", text: prompt }] }]
+  for (const [index, result] of results.entries()) {
+    const tool = { id: `call-${index}`, name: "shell" }
+    const input = { command: "git status", ...(index ? options : {}) }
+    messages.push({ role: "assistant", content: [{ ...tool, type: "tool-call", input }] })
+    messages.push({ role: "tool", content: [{ ...tool, type: "tool-result", result }] })
+  }
+  const original = structuredClone(messages)
+  const context = [...messages]
+  await hooks.context({ sessionID: "fixture", messages: context })
+  assert.deepEqual(messages, original)
+  return context.at(-1).content[0].result
+}
+
 try {
   execFileSync("talloc", ["init", "-y", "--auto-sync"], {
     cwd: directory, env: { PATH: process.env.PATH, XDG_DATA_HOME: directory },
@@ -52,8 +67,26 @@ try {
   for (const output of [log(3), full.split("===== 25 passed")[0], full.replace("25 passed", "80 passed")]) {
     assert.equal(await render(output), output)
   }
+  const output = { type: "text", value: "modified: src/app.py\n".repeat(100) }
+  const changed = { ...output, value: output.value + "modified: other.py" }
+  const error = { type: "error", value: { error: output.value } }
+  const exit = { type: "content", value: [output, { type: "text", text: "Exit code: 1" }] }
+  assert.match((await repeat([output, output, output])).value, /shell call call-0/)
+  assert.deepEqual(await repeat([output]), output)
+  assert.deepEqual(await repeat([output, changed, output]), output)
+  assert.deepEqual(await repeat([output, error, output]), output)
+  assert.deepEqual(await repeat([output, exit, output]), output)
+  assert.deepEqual(await repeat([output, output], {}, "Show the full output"), output)
+  for (const options of [{ workdir: "src" }, { command: "git diff" }, { background: true }]) {
+    assert.deepEqual(await repeat([output, output], options), output)
+  }
+  for (const item of [error, exit, { type: "text", value: "ok" },
+                      { type: "text", value: output.value + "Exit code: 1" },
+                      { type: "text", value: output.value + "[Output truncated]" }]) {
+    assert.deepEqual(await repeat([item, item]), item)
+  }
   close()
-  console.log("Pass summaries, warning preservation, full-output requests and fallbacks passed.")
+  console.log("Terminal repeats, pytest summaries, full-output requests and fallbacks passed.")
 } finally {
   rmSync(directory, { recursive: true, force: true })
 }

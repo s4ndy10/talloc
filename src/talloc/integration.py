@@ -44,6 +44,7 @@ def check(root: Path, memory: bool) -> bool:
                 "38cfd13d5e3311b448da69f26017608fc988c3fac70e45a070ac661ed1be2117",
                 "0154ff26e23688a20bc867cf52ebe10ee1ab53558630d50cbb206d6c301812e8",
                 "97e7c559055539fabfcd12f210ba456bbd8060edb95f8c16ff3eebe069363508",
+                "edf0fb26410ecc62051ecc1cedc795263297d5cf39118a7bdb24213bc12f3662",
             }:
                 return True
     raise ValueError("Different plugin found. Left it untouched: " + str(path))

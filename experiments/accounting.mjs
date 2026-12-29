@@ -51,6 +51,9 @@ async function transport(input, init) {
   const body = await request.json()
   if (workflows) {
     deliveries.push(body.messages.filter(m => m.role === "tool"))
+    if (scenario.name === "terminal" && calls.length === 2) {
+      writeFileSync(join(directory, "inventory.txt"), fixture(150, "updated"))
+    }
     if (process.argv.includes("--measure")) {
       const expanded = structuredClone(body)
       const batch = expanded.messages.filter(m => m.role === "tool")
@@ -114,6 +117,7 @@ function expandRange(batch, index) {
 
 async function workflowTrials(client) {
   let cumulative = 0
+  writeFileSync(join(directory, "inventory.txt"), fixture(150, "original"))
   copyFileSync(fileURLToPath(new URL("../src/talloc/memory.py", import.meta.url)), join(directory, "memory.py"))
   writeFileSync(join(directory, "test_limits.py"), `import pytest
 
@@ -129,6 +133,7 @@ def test_limit(limit):
                               run("pytest -q 'test_limits.py::test_limit[57]'")] },
     { name: "verbose", actions: [run("pytest -v test_limits.py"), ["read", { path: "test_limits.py" }],
                                 run("pytest -q 'test_limits.py::test_limit[57]'")] },
+    { name: "terminal", actions: Array.from({ length: 3 }, () => run("cat inventory.txt")) },
   ]) {
     calls.length = deliveries.length = 0
     scenario.requests = []
@@ -143,6 +148,11 @@ def test_limit(limit):
       assert(results.every(m => m.content.includes("Read file memory.py")))
       assert(results.slice(1).every(m => m.content.includes("[talloc: lines ")))
       await verifyProfile("File reads")
+    } else if (scenario.name === "terminal") {
+      assert(results[0].content.includes("original_149"))
+      assert(results[1].content.includes(`output identical to shell call ${results[0].tool_call_id}`))
+      assert(results[2].content.includes("updated_149"))
+      await verifyProfile("Repeated terminal results: 2")
     } else {
       assert(results[0].content.includes("99 passed"), results[0].content.slice(-500))
       assert(results[2].content.includes("invalid queue limit"))
@@ -172,7 +182,10 @@ def test_limit(limit):
           const index = batch.findIndex(r => r.tool_call_id === p.id)
           if (index === -1) continue
           const sent = expandRange(batch, index)
-          if (scenario.name === "verbose" && index === 0) {
+          if (scenario.name === "terminal" && index === 1) {
+            assert.equal(sent, `[talloc: command ran again; output identical to shell call ${batch[0].tool_call_id}]`)
+            assert.equal(batch[0].content, original)
+          } else if (scenario.name === "verbose" && index === 0) {
             const lines = original.split("\n")
             const diagnostics = lines.filter(line => !/^test_limits\.py::test_limit\[\d+\] PASSED /.test(line))
             assert.equal(lines.length - diagnostics.length, 99)
@@ -191,7 +204,7 @@ def test_limit(limit):
     cumulative += withReplay - omitted
     const measured = execFileSync("python3", ["-c", `import json, sqlite3
 rows = sqlite3.connect("talloc/usage.sqlite3").execute("SELECT counters FROM context_profiles")
-print(sum(c.get("read", 0) + c.get("test", 0) + c.get("talloc", 0) for c in (json.loads(row[0]) for row in rows)))`],
+print(sum(c.get("read", 0) + c.get("test", 0) + c.get("shell", 0) + c.get("talloc", 0) for c in (json.loads(row[0]) for row in rows)))`],
       { cwd: directory, encoding: "utf8" })
     assert.equal(Number(measured), cumulative)
     if (process.argv.includes("--measure")) {

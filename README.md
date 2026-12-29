@@ -110,6 +110,14 @@ This only changes outgoing context. The original reads remain in the session
 export. Talloc skips small overlaps, errors and media. Rerun `talloc init`
 once after upgrading to update an existing managed plugin.
 
+### Repeated terminal output
+
+OpenCode runs every command. When a command with the same settings produces
+the same long text again, talloc points to the earlier output if it is still
+visible to the model. Small results, changed output, background commands
+and error notices stay visible. Ask for **full output** to see every copy.
+The full session history is preserved.
+
 ### Verbose pytest output
 
 For long pytest reports, talloc replaces individual `PASSED` rows with

@@ -61,9 +61,12 @@ function measure(messages, injected, edits) {
     if (message.role === "user") previousError = undefined
   }
   for (const edit of edits) {
-    if (edit.part.name === "shell") {
+    if (edit.passed) {
       add("pass_lines", edit.passed)
       add("test_removed", edit.removed)
+    } else if (edit.part.name === "shell") {
+      add("shell_references", 1)
+      add("shell_removed", edit.removed)
     } else {
       add("references", 1)
       add("removed", edit.removed)
@@ -197,13 +200,33 @@ function wantsFullOutput(messages) {
     /\b(?:full|raw|verbose|verbatim|unfiltered|unabridged|complete|exact|every|individual|list|which|names?|passed|passing|(?:show|print|include|display) all)\b/i.test(p.text))
 }
 
+// The command has already run. Only replace a plain result if the same
+// invocation's last output is still visible in full in this request.
+function compactShell(part, call, output, previous) {
+  const test = call.pytest && compactPytest(part, output)
+  if (test || part.result.type !== "text" || output.length < 1024 ||
+      /^(?:Exit code:|Command (?:timed out|interrupted|moved to the background)|\[.*(?:truncated|full output saved))/im.test(output)) {
+    previous.delete(call.key)
+    return test
+  }
+  const prior = previous.get(call.key)
+  if (!prior || prior.output !== output) {
+    previous.set(call.key, { id: part.id, output })
+    return
+  }
+  const value = `[talloc: command ran again; output identical to shell call ${prior.id}]`
+  return { removed: output.length - value.length, referenceSize: value.length,
+           part: { ...part, result: { ...part.result, value } } }
+}
+
 // Build edits only from the current request. The earliest full result stays
 // in place so that adding another call does not rewrite the cached prefix.
 function compactTools(messages) {
   if (messages.length > 2048) return []
-  const allowTestSummary = !wantsFullOutput(messages)
+  const allowShell = !wantsFullOutput(messages)
   const calls = new Map()
   const first = new Map()
+  const terminal = new Map()
   const files = new Map()
   const ids = new Set()
   const edits = []
@@ -218,11 +241,12 @@ function compactTools(messages) {
         ids.add(part.id)
         if (part.name === "shell") {
           const command = part.input?.command
-          if (allowTestSummary && typeof command === "string" &&
-              /^(?:uv run )?(?:python3? -m )?pytest(?: |$)/.test(command) &&
-              !/[;&|<>\n`$]/.test(command) && !/ (?:-s\b|--capture=no\b)/.test(command)) {
-            calls.set(part.id, { shell: true })
-          }
+          if (!allowShell || typeof command !== "string" || part.input.background) continue
+          const key = JSON.stringify(part.input)
+          if (key.length > 2048) continue
+          const pytest = /^(?:uv run )?(?:python3? -m )?pytest(?: |$)/.test(command) &&
+            !/[;&|<>\n`$]/.test(command) && !/ (?:-s\b|--capture=no\b)/.test(command)
+          calls.set(part.id, { shell: true, key, pytest })
           continue
         }
         if (typeof part.input?.path !== "string") continue
@@ -231,17 +255,21 @@ function compactTools(messages) {
         continue
       }
       if (message.role !== "tool" || part.type !== "tool-result" || !calls.has(part.id)) continue
-      const { key, path, shell } = calls.get(part.id)
+      const call = calls.get(part.id)
+      const { key, path, shell } = call
       calls.delete(part.id)
       if (shell || part.name === "shell") {
         if (!shell || part.name !== "shell") continue
         const { type, value } = part.result
         const output = type === "text" ? value :
           type === "content" && value[0]?.type === "text" ? value[0].text : null
-        if (typeof output !== "string") continue
+        if (typeof output !== "string") {
+          terminal.delete(key)
+          continue
+        }
         remaining -= output.length
         if (remaining < 0) return edits
-        const edit = compactPytest(part, output)
+        const edit = compactShell(part, call, output, terminal)
         if (edit) edits.push({ index, position, ...edit })
         continue
       }

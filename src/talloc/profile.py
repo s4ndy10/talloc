@@ -17,7 +17,7 @@ SOURCES = {
 }
 # Overlapping diagnostics must never be summed into the source breakdown.
 METRICS = {"errors", "error_text", "removed", "references", "unsupported", "retries", "large",
-           "pass_lines", "test_removed"}
+           "pass_lines", "test_removed", "shell_references", "shell_removed"}
 
 
 def save(root: Path, payload: dict) -> None:
